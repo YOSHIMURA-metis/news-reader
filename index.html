@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>英語ニュース音読リーダー</title>
+<meta name="claude:search" content="英語ニュースの本文を読み込み、わからない単語やフレーズをタップ・選択すると文脈に合った日本語訳がポップアップする音読練習用リーダー。調べた語は単語帳に自動で貯まり、発音や全文の読み上げも聞ける。新聞のような落ち着いた紙面デザインで、PCとスマホの両方で使える。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e8e6e1);--mute:light-dark(#5b6170,#9aa0ad);--line:light-dark(#dcdcd6,#2a2f38);--acc:light-dark(#c1121f,#ff5a5f);--blue:light-dark(#0b4f8a,#7fb6ea);--panel:light-dark(#f4f2ee,#171b22);--mark:light-dark(#fde8e9,#3a1d20)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Schibsted Grotesk",system-ui,"Hiragino Sans","Yu Gothic",sans-serif;overflow-x:clip}
+button,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+input,textarea{font-size:16px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{border-bottom:3px solid var(--ink)}
+header .wrap{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;padding-block:18px 12px}
+header h1{font:600 32px/1.05 Literata,Georgia,serif;margin:0}
+header p{margin:0;color:var(--mute);font-size:14px}
+.load{background:var(--panel);border-bottom:1px solid var(--line)}
+.load .wrap{padding-block:16px;display:grid;gap:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row input{flex:1 1 260px}
+details summary{cursor:pointer;color:var(--blue);font-weight:600;min-height:32px}
+details textarea{min-height:140px;margin:8px 0}
+#st{font-size:14px;color:var(--mute);margin:0}
+#st.err{color:var(--acc)}
+</style>
+<header><div class="wrap"><h1>英語ニュース音読リーダー</h1><p>単語はタップ、フレーズはドラッグ（長押し）で選ぶと日本語訳が出ます</p></div></header>
+<section class="load"><div class="wrap">
+  <form class="row" id="uf"><input id="url" type="url" placeholder="ニュース記事のURLを貼り付け（https://...）" autocomplete="off"><button class="pri" type="submit">読み込む</button></form>
+  <details id="pd"><summary>本文を貼り付けて読む</summary>
+    <textarea id="paste" placeholder="ニュースページで本文を選択してコピーし、ここに貼り付けてください。1行目はタイトルとして扱います。"></textarea>
+    <button type="button" id="pb">この本文で読む</button>
+  </details>
+  <p id="st" role="status"></p>
+</div></section>
+
+<style>
+main .wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;padding-block:28px 120px}
+@media(min-width:960px){main .wrap{grid-template-columns:minmax(0,1fr) 320px}}
+#art{max-width:68ch}
+#art h2{font:600 clamp(28px,4.5vw,44px)/1.1 Literata,Georgia,serif;margin:0 0 6px}
+#src{font-size:13px;color:var(--mute);margin:0 0 18px;overflow-wrap:anywhere}
+#src{border-bottom:1px solid var(--line);padding-bottom:14px}
+#body p{font:400 clamp(18px,2.2vw,20px)/1.8 Literata,Georgia,serif;margin:0 0 1.1em}
+#body h3{font:600 clamp(23px,3vw,28px)/1.25 Literata,Georgia,serif;margin:1.6em 0 .55em;padding-top:.5em;border-top:2px solid var(--ink)}
+#body h3:first-child{margin-top:0}
+.w{cursor:pointer;border-radius:3px}
+.w:hover{background:var(--panel)}
+.w.seen{background:var(--mark);box-shadow:0 2px 0 var(--acc)}
+.w.now{background:var(--acc);color:#fff}
+.w.start{box-shadow:inset 3px 0 0 var(--blue);background:light-dark(#e3eef8,#16283a);padding-left:3px}
+#body .blk.reading{background:var(--panel);box-shadow:-12px 0 0 var(--panel),12px 0 0 var(--panel);border-radius:4px}
+#body.editing .blk{cursor:pointer;outline:1px dashed var(--line);outline-offset:6px;border-radius:2px}
+#body.editing .blk:hover{outline-color:var(--acc);text-decoration:line-through;text-decoration-color:var(--acc);opacity:.6}
+#body.editing .w{cursor:pointer}
+#body.picking .blk{cursor:pointer;outline:1px dashed var(--line);outline-offset:6px;border-radius:2px}
+#body.picking .blk:hover{outline-color:var(--blue)}
+#body .blk{position:relative;padding-left:52px}
+#body h3.blk{padding-left:52px}
+.pb{position:absolute;left:0;top:.1em;width:40px;height:40px;min-height:0;padding:0;border-radius:50%;border:2px solid var(--blue);background:var(--bg);color:var(--blue);display:grid;place-items:center}
+h3 .pb{top:.55em}
+.pb::before{content:"";width:12px;height:14px;margin-left:3px;background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%)}
+.pb:hover{background:var(--blue);color:#fff}
+#body .blk.reading .pb{background:var(--blue);color:#fff}
+#body .blk.reading .pb::before{width:12px;height:12px;margin:0;clip-path:none}
+#body.picking .pb::before{width:auto;height:auto;margin:0;background:none;clip-path:none;content:""}
+#body .blk.pick{background:light-dark(#eef4fa,#14212e);border-radius:6px}
+#body .blk.pick .pb{background:var(--blue);color:#fff}
+#body.picking .blk.pick .pb::before{content:attr(data-n);font:700 15px "Schibsted Grotesk",sans-serif}
+@media(max-width:600px){#body .blk,#body h3.blk{padding-left:44px}.pb{width:34px;height:34px}}
+#hint{font-size:14px;color:var(--blue);font-weight:600;margin:10px 0 0}
+#pick.on,#edit.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#from{font-size:14px;color:var(--mute);margin:0 0 10px}
+#from b{color:var(--blue);font-family:Literata,Georgia,serif}
+.sample{font-size:13px;color:var(--mute);margin:0 0 10px}
+</style>
+<main><div class="wrap">
+<article id="art">
+  <p class="sample" id="smp">サンプル記事（練習用に作成した架空のニュースです）</p>
+  <h2 id="ttl"></h2>
+  <p id="src"></p>
+  <div id="body"></div>
+</article>
+
+<style>
+aside h3{font:600 22px/1.1 Literata,Georgia,serif;margin:0 0 4px;display:flex;justify-content:space-between;align-items:baseline}
+aside h3 span{font:600 14px "Schibsted Grotesk",sans-serif;color:var(--acc)}
+.ctrl{border:2px solid var(--ink);border-radius:12px;padding:14px;margin-bottom:24px;background:var(--bg)}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.vsel{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;margin:0 0 10px}
+.vsel select{flex:1;font-size:16px;min-height:40px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.btns button{flex:1 1 130px}
+@media(max-width:959px){
+ .ctrl{position:fixed;left:0;right:0;bottom:0;z-index:8;margin:0;border:0;border-top:2px solid var(--ink);border-radius:0;padding:8px 12px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.12)}
+ .ctrl h3{display:none}
+ .vsel{margin:0 0 6px}.vsel select{min-height:36px}
+ #from{font-size:12px;margin:0 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .btns{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
+ .btns button{flex:none}
+ #hint{margin:6px 0 0;font-size:13px}
+ main .wrap{padding-bottom:200px}
+ #pop{bottom:calc(112px + env(safe-area-inset-bottom))!important}
+}
+aside>p{font-size:14px;color:var(--mute);margin:0 0 12px}
+#voc{list-style:none;margin:0 0 12px;padding:0;border-top:2px solid var(--ink)}
+#voc li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:10px 0;border-bottom:1px solid var(--line)}
+#voc b{font:600 17px Literata,Georgia,serif}
+#voc small{grid-column:1;color:var(--mute);font-size:14px}
+#voc button{grid-row:1/3;grid-column:2;min-height:36px;padding:0 10px;font-size:13px;color:var(--mute)}
+@media(min-width:960px){aside{position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);overflow:auto}}
+</style>
+<aside>
+  <div class="ctrl">
+    <h3>読み上げ</h3>
+    <p id="from">開始位置：記事の先頭</p>
+    <label class="vsel">声<select id="voice"><option value="buttery">Claude ボイス（やわらか）</option><option value="airy">Claude ボイス（軽やか）</option><option value="glassy">Claude ボイス（クリア）</option><option value="rounded">Claude ボイス（落ち着き）</option><option value="device">端末の音声</option></select></label>
+    <div class="btns"><button type="button" id="play">お手本を聞く</button><button type="button" id="slow">ゆっくり：オフ</button><button type="button" id="reset" hidden>先頭に戻す</button><button type="button" id="pick">段落を選んで聞く</button><button type="button" id="pplay" class="pri" hidden>選んだ段落を聞く</button><button type="button" id="pclr" hidden>選択を解除</button><button type="button" id="edit">不要な段落を消す</button><button type="button" id="undo" hidden>元に戻す</button></div>
+    <p id="hint" hidden></p>
+  </div>
+  <h3>単語帳 <span id="cnt">0語</span></h3>
+  <p>調べた語は自動で保存され、本文中に印がつきます。</p>
+  <ul id="voc"></ul>
+  <div class="row"><button type="button" id="cp">一覧をコピー</button><button type="button" id="clr">すべて消す</button></div>
+</aside>
+</div></main>
+
+<style>
+#pop{position:fixed;right:16px;bottom:16px;width:min(440px,calc(100% - 24px));background:var(--bg);border:2px solid var(--ink);border-radius:14px;padding:16px 18px calc(16px + env(safe-area-inset-bottom));box-shadow:0 12px 40px rgba(0,0,0,.25);display:none;z-index:9}
+#pop.on{display:block}
+@media(max-width:600px){#pop{right:12px;bottom:12px}}
+#pen{font:600 20px/1.3 Literata,Georgia,serif;margin:0 40px 6px 0;overflow-wrap:anywhere}
+#pja{font-size:21px;font-weight:700;line-height:1.4;margin:0 0 6px;color:var(--acc)}
+#plit{font-size:14px;color:var(--ink);margin:0 0 4px}
+#pnote{font-size:14px;color:var(--mute);margin:0 0 12px}
+#pop .x{position:absolute;top:8px;right:8px;width:44px;padding:0;border:0;font-size:24px;background:none}
+#pop .row button{min-height:40px}
+</style>
+<div id="pop" role="dialog" aria-label="翻訳">
+  <button class="x" type="button" id="px" aria-label="閉じる">×</button>
+  <p id="pen"></p><p id="pja"></p><p id="plit"></p><p id="pnote"></p>
+  <div class="row"><button type="button" id="psay">発音を聞く</button><button type="button" id="pset">ここを開始位置に</button><button type="button" class="pri" id="pfrom">ここから聞く</button></div>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+const SAMPLE={title:"City Unveils Plan to Cool Streets With Reflective Pavement",src:"",paras:[
+"The city council on Tuesday approved a pilot program that will coat dozens of downtown streets with a light-colored, reflective surface, in an effort to curb rising summer temperatures.",
+"## What experts say",
+"Officials said the coating could lower surface temperatures by as much as ten degrees, although experts cautioned that the long-term benefits remain uncertain and will depend on how well the material holds up under heavy traffic.",
+"The initiative comes as several neighborhoods have grappled with record heat in recent years, prompting residents to call for more trees, shaded bus stops and extended hours at public cooling centers.",
+"## What comes next",
+"If the trial proves successful, the council intends to roll out the program citywide by the end of next year, contingent on securing additional funding."]};
+
+let S=null, cur=null, cache={}, vocab=store.get('ndr.vocab',[]), slow=false;
+let T=null;
+try{window.claude?.use?.("sample")?.then(s=>{S=s}).catch(()=>{})}catch(e){}
+const noTts=()=>{const v=document.getElementById('voice');[...v.options].forEach(o=>{if(o.value!=='device')o.disabled=true});v.value='device'};
+if(!window.claude)setTimeout(noTts,0);
+try{window.claude?.use?.("tts")?.then(t=>{T=t;if(!t)noTts();if(t){t.onLine(({id})=>{if(id!=null)hl(+id)});t.onState(({state})=>{if(state==='idle'&&playing&&engine()==='claude')stop()})}}).catch(()=>{})}catch(e){}
+
+function render(a,isSample){
+  $('smp').style.display=isSample?'block':'none';
+  $('ttl').textContent=a.title||'（タイトルなし）';
+  $('src').innerHTML=a.src&&/^https:\/\//.test(a.src)?'出典：<a href="'+esc(a.src)+'">'+esc(a.src)+'</a>':'';
+  $('body').innerHTML=a.paras.map(p=>{
+    const hd=/^## /.test(p),tag=hd?'h3':'p';
+    return '<'+tag+' class="blk"><button class="pb" type="button" aria-label="この段落を聞く"></button>'+(hd?p.slice(3):p).split(/(\s+)/).map(t=>/\S/.test(t)?'<span class="w">'+esc(t)+'</span>':t).join('')+'</'+tag+'>';
+  }).join('');
+  mark();
+  if(playing)stop();
+  cur=null;setStart(null);
+  if(typeof undo!=='undefined'){undo.length=0;$('undo').hidden=true;setMode('pick',false);setMode('edit',false);numPicks()}
+  if(!isSample)store.set('ndr.last',a);
+}
+
+function clean(md){
+  return md.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/https?:\/\/\S+/g,'').replace(/[*_`>#|]+/g,'').replace(/\s+/g,' ').trim();
+}
+const JUNK=/^(advertisement|advert|ad|ads|sponsored|promoted|paid content|partner content|related( stories| articles| coverage)?|read more|read next|more from|more stories|recommended|recommended stories|most (popular|read|viewed)|trending|top stories|latest news|sign up|subscribe|newsletter|share|share this|follow us|click here|watch|listen|video|photo|image|caption|credit|file photo|getty images|copyright|©|all rights reserved|cookie|privacy|terms|skip to|log ?in|sign ?in|download (the|our) app|story continues|continue reading|scroll to continue|reporting by|editing by|additional reporting|we use cookies|enable javascript|already a subscriber|this article (was|is)|comments?)\b/i;
+const JUNK_IN=/(advertisement|story continues below|scroll to continue|sign up for|subscribe (now|today|to)|our newsletter|get the (latest|app)|click here|accept (all )?cookies|you have reached|free articles?|create a free account|download the app|follow us on|share on (facebook|twitter|x)|getty images|\(reuters\) photo|ap photo\/|all rights reserved)/i;
+function junk(p){
+  const w=p.split(' ').length;
+  if(w<8)return true;
+  if(JUNK.test(p)||(w<40&&JUNK_IN.test(p)))return true;
+  if(!/[a-z]/.test(p)||p===p.toUpperCase())return true;
+  if(!/[.!?"”’)]$/.test(p))return true;
+  return false;
+}
+function isHead(p){const w=p.split(' ').length;return w>=2&&w<=15&&/[A-Za-z]/.test(p)&&!/[.,;:]$/.test(p)&&!JUNK.test(p)&&!JUNK_IN.test(p)}
+function tidy(paras,title){
+  const seen=new Set(),tl=(title||'').toLowerCase().trim();
+  const out=paras.filter(p=>{
+    const hd=/^## /.test(p),t=hd?p.slice(3):p,k=t.toLowerCase();
+    if(seen.has(k)||k===tl)return false;
+    if(hd?!isHead(t):junk(p))return false;
+    seen.add(k);return true;
+  });
+  return out.filter((p,i)=>!/^## /.test(p)||(out[i+1]&&!/^## /.test(out[i+1])));
+}
+async function aiTrim(a){
+  if(!S||a.paras.length<2)return a;
+  status('広告や本文以外の部分を取り除いています…');
+  const list=a.paras.map((p,i)=>i+': '+(/^## /.test(p)?'[見出し] '+p.slice(3):p.slice(0,400))).join('\n').slice(0,14000);
+  const prompt='以下はニュースページから取り出した段落の一覧です。記事本文の段落と、本文中の小見出し（[見出し]の印）だけを選んでください。広告、宣伝、購読・ニュースレターの案内、関連記事や他記事の見出し、写真キャプション、クレジット、署名欄、SNSやシェアの案内、ナビゲーション、著作権表示、記者紹介は除外します。関連記事の一覧などの見出しは除外し、本文の章立てを示す小見出しは残します。本文の文章は変更しません。\n'+
+    'JSONだけを返す: {"title":"記事の見出し（わかれば英語のまま、なければ空文字）","keep":[本文段落の番号の配列（元の順番）]}\n'+
+    (a.title?'ページのタイトル: '+a.title+'\n':'')+'段落:\n'+list;
+  try{
+    const r=await S.json(prompt,{modelTier:'quick'});
+    const keep=(r&&Array.isArray(r.keep)?r.keep:[]).map(Number).filter(i=>i>=0&&i<a.paras.length);
+    if(keep.length)return {title:(r.title&&String(r.title).trim())||a.title,src:a.src,paras:[...new Set(keep)].sort((x,y)=>x-y).map(i=>a.paras[i])};
+  }catch(e){if(e&&e.code==='not_granted')S=null}
+  return a;
+}
+function parse(txt,url){
+  let title='',body=txt;
+  const m=txt.match(/^Title:\s*(.+)$/m); if(m)title=m[1].trim();
+  const i=txt.indexOf('Markdown Content:'); if(i>=0)body=txt.slice(i+17);
+  const blocks=body.split(/\n\s*\n/).flatMap(b=>{
+    const lines=b.split('\n');
+    return /^\s*#{1,4}\s/.test(lines[0])?['## '+clean(lines[0]),clean(lines.slice(1).join(' '))]:[clean(b)];
+  }).filter(Boolean);
+  const paras=tidy(blocks,title);
+  if(paras[0]&&/^## /.test(paras[0])&&!title)title=paras.shift().slice(3);
+  return {title,src:url,paras};
+}
+function fromPaste(t){
+  const lines=t.split(/\n+/).map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean);
+  if(!lines.length)return null;
+  const title=lines.length>1&&lines[0].split(' ').length<25&&!/[.!?]$/.test(lines[0])?lines.shift():'';
+  const marked=lines.map((l,i)=>{
+    const nx=lines[i+1]||'';
+    return !/[.!?"”’)]$/.test(l)&&isHead(l)&&nx.split(' ').length>=12?'## '+l:l;
+  });
+  let paras=tidy(marked,title);
+  if(!paras.length)paras=lines.filter(l=>l.split(' ').length>=5);
+  return {title,src:'',paras};
+}
+function status(t,err){$('st').textContent=t;$('st').className=err?'err':''}
+
+$('uf').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const url=$('url').value.trim(); if(!/^https?:\/\//.test(url)){status('https:// から始まるURLを入れてください',1);return}
+  status('記事を読み込み中…');
+  let a;
+  try{
+    const r=await fetch('https://r.jina.ai/'+url,{headers:{'X-Return-Format':'markdown'}});
+    if(!r.ok)throw new Error(r.status);
+    a=parse(await r.text(),url);
+    if(!a.paras.length)throw new Error('empty');
+  }catch(err){
+    status('このURLは自動で読み込めませんでした。記事ページで本文をコピーし、「本文を貼り付けて読む」から貼り付けてください。',1);
+    $('pd').open=true;return;
+  }
+  a=await aiTrim(a);
+  render(a,false);status('読み込みました（'+a.paras.length+'段落）');
+  $('art').scrollIntoView({behavior:'smooth'});
+});
+$('pb').addEventListener('click',async()=>{
+  let a=fromPaste($('paste').value); if(!a||!a.paras.length){status('本文を貼り付けてください',1);return}
+  $('pb').disabled=true;
+  a=await aiTrim(a);
+  $('pb').disabled=false;
+  render(a,false);status('読み込みました（'+a.paras.length+'段落）');$('pd').open=false;
+  $('art').scrollIntoView({behavior:'smooth'});
+});
+
+function ctxOf(node){
+  const p=(node.nodeType===1?node:node.parentElement)?.closest('.blk'); if(!p)return '';
+  return p.textContent;
+}
+function sentenceOf(par,sel){
+  const ss=par.match(/[^.!?]+[.!?]+["”’)]*|[^.!?]+$/g)||[par];
+  return (ss.find(s=>s.includes(sel))||par).trim().slice(0,500);
+}
+
+async function translate(t,ctx){
+  const key=t.toLowerCase()+'|'+ctx;
+  if(cache[key])return cache[key];
+  let res;
+  if(S){
+    const prompt='あなたは日本人の英語学習者のための英和辞書です。ニュース記事の文中で選ばれた英語表現を、その文脈での意味で訳してください。\n'+
+      'JSONだけを返す: {"ja":"文脈に合う自然な日本語訳","lit":"品詞と辞書的な意味（短く、複数可。例: 動 抑制する／名 縁石）","note":"文中でのニュアンス・用法・熟語の解説（日本語40字以内、不要なら空文字）"}\n'+
+      '選択: '+t+'\n文: '+ctx;
+    try{res=await S.json(prompt,{modelTier:'quick'})}catch(e){
+      if(e&&e.code==='not_granted')S=null; else throw e;
+    }
+  }
+  if(!res){
+    const r=await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ja&dt=t&dt=bd&q='+encodeURIComponent(t));
+    const d=await r.json();
+    res={ja:(d[0]||[]).map(x=>x[0]).join(''),lit:(d[1]||[]).map(b=>b[0]+'：'+b[1].slice(0,4).join('、')).join('／'),note:''};
+  }
+  cache[key]=res; return res;
+}
+
+let last='',seq=0;
+async function show(t,par){
+  t=t.replace(/\s+/g,' ').trim();
+  if(!t||t.length>200||t===last)return;
+  last=t; const my=++seq;
+  $('pen').textContent=t;$('pja').textContent='訳を調べています…';$('plit').textContent='';$('pnote').textContent='';
+  $('pop').classList.add('on');
+  try{
+    const r=await translate(t,sentenceOf(par,t));
+    if(my!==seq)return;
+    $('pja').textContent=r.ja||'（訳が見つかりませんでした）';
+    $('plit').textContent=r.lit||'';$('pnote').textContent=r.note||'';
+    if(r.ja)save(t,r.ja);
+  }catch(e){
+    if(my!==seq)return;
+    $('pja').textContent='翻訳できませんでした';
+    $('pnote').textContent=e&&e.code==='rate_limited'?'少し時間をおいてもう一度試してください。':'通信状況を確認してもう一度選び直してください。';
+    last='';
+  }
+}
+function hide(){$('pop').classList.remove('on');last='';document.querySelectorAll('.w.now').forEach(w=>w.classList.remove('now'))}
+
+const strip=s=>s.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g,'');
+$('body').addEventListener('click',e=>{
+  const pb=e.target.closest('.pb');
+  if(pb&&!$('body').classList.contains('picking')&&!$('body').classList.contains('editing')){
+    const blk=pb.closest('.blk');hide();
+    if(playing&&blk.classList.contains('reading')){stop();return}
+    playQueue([{p:blk,t:blk.textContent}],$('play'));return;
+  }
+  if($('body').classList.contains('picking')){
+    const p=e.target.closest('.blk');if(!p)return;
+    p.classList.toggle('pick');numPicks();return;
+  }
+  if($('body').classList.contains('editing')){
+    const p=e.target.closest('.blk');if(!p)return;
+    undo.push({p,next:p.nextSibling});p.remove();$('undo').hidden=false;saveDom();numPicks();return;
+  }
+  const s=getSelection(); if(s&&!s.isCollapsed)return;
+  const w=e.target.closest('.w'); if(!w)return;
+  document.querySelectorAll('.w.now').forEach(x=>x.classList.remove('now'));
+  w.classList.add('now');cur=w;
+  last=''; show(strip(w.textContent),ctxOf(w));
+});
+let st;
+document.addEventListener('selectionchange',()=>{
+  clearTimeout(st);
+  st=setTimeout(()=>{
+    const s=getSelection(); if(!s||s.isCollapsed||!s.rangeCount)return;
+    if(!$('body').contains(s.anchorNode)||$('body').classList.contains('editing')||$('body').classList.contains('picking'))return;
+    const t=strip(s.toString()); if(!t)return;
+    const sc=s.getRangeAt(0).startContainer;
+    cur=(sc.nodeType===1?sc:sc.parentElement)?.closest('.w')||cur;
+    show(t,ctxOf(s.anchorNode));
+  },650);
+});
+$('px').addEventListener('click',hide);
+const undo=[];
+function saveDom(){
+  const ps=[...$('body').querySelectorAll('.blk')].map(p=>(p.tagName==='H3'?'## ':'')+p.textContent);
+  const l=store.get('ndr.last',null);
+  if($('smp').style.display==='none')store.set('ndr.last',{title:$('ttl').textContent,src:l?l.src:'',paras:ps});
+  if(startW&&!$('body').contains(startW))setStart(null);else setStart(startW);
+}
+$('edit').addEventListener('click',()=>{
+  const on=$('body').classList.toggle('editing');
+  $('edit').classList.toggle('on',on);
+  $('edit').textContent=on?'削除を終える':'不要な段落を消す';
+  if(on){setMode('pick',false);hide();if(playing)stop()}
+  $('hint').hidden=!on;$('hint').textContent='消したい段落をタップしてください。';
+});
+function setMode(m,on){
+  const cls=m==='pick'?'picking':'editing',b=$(m);
+  $('body').classList.toggle(cls,on);b.classList.toggle('on',on);
+  if(m==='pick')b.textContent=on?'選び終える':'段落を選んで聞く';
+  else b.textContent=on?'削除を終える':'不要な段落を消す';
+  if(!on)$('hint').hidden=true;
+}
+function picks(){return [...$('body').querySelectorAll('.blk.pick')]}
+function numPicks(){
+  document.querySelectorAll('#body .pb').forEach(b=>{b.removeAttribute('data-n');b.setAttribute('aria-label','この段落を聞く')});
+  const ps=picks();ps.forEach((p,i)=>{const b=p.querySelector('.pb');if(b){b.dataset.n=i+1;b.setAttribute('aria-label',(i+1)+'番目に選択中')}});
+  $('pplay').hidden=!ps.length;$('pclr').hidden=!ps.length;
+  $('pplay').textContent='選んだ段落を聞く（'+ps.length+'）';
+}
+$('pick').addEventListener('click',()=>{
+  const on=!$('body').classList.contains('picking');
+  if(on){setMode('edit',false);hide();if(playing)stop()}
+  setMode('pick',on);
+  if(on){$('hint').hidden=false;$('hint').textContent='左の丸ボタン（または段落）をタップして選んでください。記事の順に読み上げます。もう一度タップで解除します。';}
+});
+$('pplay').addEventListener('click',()=>{
+  if(playing){stop();return}
+  setMode('pick',false);
+  const ps=picks();if(!ps.length)return;
+  playQueue(ps.map(p=>({p,t:p.textContent})),$('pplay'));
+});
+$('pclr').addEventListener('click',()=>{picks().forEach(p=>p.classList.remove('pick'));numPicks()});
+$('undo').addEventListener('click',()=>{
+  const u=undo.pop();if(!u)return;
+  $('body').insertBefore(u.p,u.next&&u.next.parentNode===$('body')?u.next:null);
+  $('undo').hidden=!undo.length;saveDom();numPicks();
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')hide()});
+
+const vEl=$('voice');
+vEl.value=store.get('ndr.voice','buttery');
+vEl.addEventListener('change',()=>{store.set('ndr.voice',vEl.value);if(playing)stop()});
+function engine(){return T&&vEl.value!=='device'?'claude':'device'}
+let bestV=null;
+function pickVoice(){
+  try{
+    const vs=speechSynthesis.getVoices().filter(v=>/^en[-_](US|GB|AU|CA)/i.test(v.lang));
+    const rank=v=>(/natural|neural|premium|enhanced|siri/i.test(v.name)?0:/google|samantha|ava|aria|jenny|zoe|evan|daniel/i.test(v.name)?1:v.localService?3:2);
+    bestV=vs.sort((a,b)=>rank(a)-rank(b))[0]||null;
+  }catch(e){}
+}
+try{pickVoice();speechSynthesis.onvoiceschanged=pickVoice}catch(e){}
+function speakDevice(t,onend){
+  try{
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(t);u.lang=bestV?bestV.lang:'en-US';if(bestV)u.voice=bestV;u.rate=slow?0.8:1;
+    if(onend)u.onend=onend;
+    speechSynthesis.speak(u);return true;
+  }catch(e){return false}
+}
+function speak(t){
+  if(engine()==='claude'){
+    T.speak(t.slice(0,2000),{voice:vEl.value,rate:slow?0.8:1}).catch(e=>{if(e&&(e.code==='not_granted'||e.code==='rate_limited'))speakDevice(t)});
+    return true;
+  }
+  return speakDevice(t);
+}
+let curQ=[];
+function hl(i){
+  document.querySelectorAll('#body .blk.reading').forEach(p=>p.classList.remove('reading'));
+  const it=curQ[i];if(!it||!playing)return;
+  it.p.classList.add('reading');it.p.scrollIntoView({behavior:'smooth',block:'center'});
+}
+$('psay').addEventListener('click',()=>speak($('pen').textContent));
+let playing=false,startW=null;
+const words=()=>[...$('body').querySelectorAll('.w')];
+function setStart(w){
+  document.querySelectorAll('.w.start').forEach(x=>x.classList.remove('start'));
+  startW=w&&$('body').contains(w)?w:null;
+  if(startW){
+    startW.classList.add('start');
+    const ws=words(),i=ws.indexOf(startW);
+    $('from').innerHTML='開始位置：<b>'+esc(ws.slice(i,i+5).map(x=>x.textContent).join(' '))+' …</b>';
+  }else $('from').textContent='開始位置：記事の先頭';
+  $('reset').hidden=!startW;
+  store.set('ndr.start',startW?words().indexOf(startW):-1);
+  $('play').textContent=playing?'停止':(startW?'開始位置から聞く':'お手本を聞く');
+}
+function stop(){
+  const was=playing;playing=false;try{speechSynthesis.cancel()}catch(e){}
+  if(was&&T)try{T.stop()}catch(e){}
+  document.querySelectorAll('#body .blk.reading').forEach(p=>p.classList.remove('reading'));
+  setStart(startW);numPicks();
+}
+function playFrom(w){
+  stop();
+  const ps=[...$('body').querySelectorAll('.blk')];
+  let pi=0,first='';
+  if(w){
+    const p=w.closest('.blk');pi=ps.indexOf(p);
+    const ws=[...p.querySelectorAll('.w')];
+    first=ws.slice(ws.indexOf(w)).map(x=>x.textContent).join(' ');
+  }
+  playQueue(ps.slice(pi).map((p,k)=>({p,t:k===0&&first?first:p.textContent})),$('play'));
+}
+function playQueue(q,btn){
+  stop();
+  curQ=q;playing=true;btn.textContent='停止';
+  if(engine()==='claude'){
+    hl(0);
+    T.speak(q.map((it,k)=>({text:it.t.slice(0,2000),voice:vEl.value,rate:slow?0.8:1,id:String(k)}))).then(()=>{if(playing)stop()}).catch(e=>{
+      if(!playing)return;
+      if(e&&(e.code==='not_granted'||e.code==='rate_limited')){vEl.value='device';playQueue(q,btn);status('Claudeの音声が使えなかったため、端末の音声で読み上げます。')}
+      else stop();
+    });
+    return;
+  }
+  let i=0;
+  const next=()=>{
+    document.querySelectorAll('#body .blk.reading').forEach(p=>p.classList.remove('reading'));
+    if(!playing||i>=q.length){stop();return}
+    const it=q[i++];it.p.classList.add('reading');
+    it.p.scrollIntoView({behavior:'smooth',block:'center'});
+    if(!speakDevice(it.t,next))stop();
+  };
+  next();
+}
+$('play').addEventListener('click',()=>playing?stop():playFrom(startW));
+$('reset').addEventListener('click',()=>{setStart(null);$('art').scrollIntoView({behavior:'smooth'})});
+$('pset').addEventListener('click',()=>{setStart(cur);hide()});
+$('pfrom').addEventListener('click',()=>{setStart(cur);hide();playFrom(cur)});
+$('slow').addEventListener('click',()=>{slow=!slow;$('slow').textContent='ゆっくり：'+(slow?'オン':'オフ');if(playing&&engine()==='claude')try{T.setRate(slow?0.8:1)}catch(e){}});
+
+function save(en,ja){
+  const k=en.toLowerCase();
+  vocab=vocab.filter(v=>v.en.toLowerCase()!==k);
+  vocab.unshift({en,ja,d:new Date().toLocaleDateString('ja-JP')});
+  vocab=vocab.slice(0,500);store.set('ndr.vocab',vocab);drawVoc();mark();
+}
+function drawVoc(){
+  $('cnt').textContent=vocab.length+'語';
+  $('voc').innerHTML=vocab.map((v,i)=>'<li><b>'+esc(v.en)+'</b><button type="button" data-i="'+i+'" aria-label="削除">削除</button><small>'+esc(v.ja)+'</small></li>').join('')||'<li><small>まだありません</small></li>';
+}
+$('voc').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-i]');if(!b)return;
+  vocab.splice(+b.dataset.i,1);store.set('ndr.vocab',vocab);drawVoc();mark();
+});
+function mark(){
+  const set=new Set(vocab.filter(v=>!v.en.includes(' ')).map(v=>v.en.toLowerCase()));
+  document.querySelectorAll('#body .w').forEach(w=>w.classList.toggle('seen',set.has(strip(w.textContent).toLowerCase())));
+}
+$('cp').addEventListener('click',async()=>{
+  const txt=vocab.map(v=>v.en+'\t'+v.ja).join('\n');
+  try{await navigator.clipboard.writeText(txt);$('cp').textContent='コピーしました'}catch(e){$('cp').textContent='コピーできませんでした'}
+  setTimeout(()=>$('cp').textContent='一覧をコピー',1800);
+});
+let armed=false;
+$('clr').addEventListener('click',()=>{
+  if(!armed){armed=true;$('clr').textContent='もう一度押すと消去';setTimeout(()=>{armed=false;$('clr').textContent='すべて消す'},3000);return}
+  vocab=[];store.set('ndr.vocab',vocab);drawVoc();mark();armed=false;$('clr').textContent='すべて消す';
+});
+
+const lastA=store.get('ndr.last',null);
+const savedStart=store.get('ndr.start',-1);
+if(lastA&&lastA.paras&&lastA.paras.length)render(lastA,false);else render(SAMPLE,true);
+if(savedStart>=0)setStart(words()[savedStart]||null);
+drawVoc();
+}
+</script>
+</body>
+</html>
