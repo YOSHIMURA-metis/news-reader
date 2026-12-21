@@ -127,7 +127,7 @@ aside>p{font-size:14px;color:var(--mute);margin:0 0 12px}
     <h3>読み上げ</h3>
     <p id="from">開始位置：記事の先頭</p>
     <label class="vsel">声<select id="voice"><option value="buttery">Claude ボイス（やわらか）</option><option value="airy">Claude ボイス（軽やか）</option><option value="glassy">Claude ボイス（クリア）</option><option value="rounded">Claude ボイス（落ち着き）</option><option value="device">端末の音声（おすすめを自動）</option><optgroup label="端末の音声から選ぶ" id="devg"></optgroup></select></label>
-    <div class="btns"><button type="button" id="play">お手本を聞く</button><button type="button" id="slow">ゆっくり：オフ</button><button type="button" id="reset" hidden>先頭に戻す</button><button type="button" id="pick">段落を選んで聞く</button><button type="button" id="pplay" class="pri" hidden>選んだ段落を聞く</button><button type="button" id="pclr" hidden>選択を解除</button><button type="button" id="edit">不要な段落を消す</button><button type="button" id="undo" hidden>元に戻す</button></div>
+    <div class="btns"><button type="button" id="toClaude" class="pri" hidden>Claude版で開く</button><button type="button" id="play">お手本を聞く</button><button type="button" id="slow">ゆっくり：オフ</button><button type="button" id="reset" hidden>先頭に戻す</button><button type="button" id="pick">段落を選んで聞く</button><button type="button" id="pplay" class="pri" hidden>選んだ段落を聞く</button><button type="button" id="pclr" hidden>選択を解除</button><button type="button" id="edit">不要な段落を消す</button><button type="button" id="undo" hidden>元に戻す</button></div>
     <p id="hint" hidden></p>
   </div>
   <h3>単語帳 <span id="cnt">0語</span></h3>
@@ -590,11 +590,36 @@ $('clr').addEventListener('click',()=>{
   vocab=[];store.set('ndr.vocab',vocab);drawVoc();mark();armed=false;$('clr').textContent='すべて消す';
 });
 
+const CLAUDE_URL='https://claude.ai/artifact/CzExsk8h9xy1yjZw6v1d8K#paste';
+if(!window.claude)$('toClaude').hidden=false;
+$('toClaude').addEventListener('click',async()=>{
+  const blks=[...$('body').querySelectorAll('.blk')].map(b=>b.textContent.trim()).filter(Boolean);
+  const txt=[$('ttl').textContent.trim(),...blks].filter(Boolean).join('\n\n');
+  let ok=false;
+  try{await navigator.clipboard.writeText(txt);ok=true}catch(e){}
+  if(!ok){
+    try{const ta=document.createElement('textarea');ta.value=txt;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();ta.setSelectionRange(0,txt.length);ok=document.execCommand('copy');ta.remove()}catch(e){}
+  }
+  if(!ok){note('本文をコピーできませんでした。本文を長押しして選択・コピーしてから開いてください。');return}
+  note('本文をコピーしました。Claude版で貼り付け欄を長押しして「ペースト」してください。');
+  const w=window.open(CLAUDE_URL,'_blank');
+  if(!w)location.href=CLAUDE_URL;
+});
+function openPaste(){
+  if(location.hash!=='#paste')return;
+  $('pd').open=true;
+  status('記事の本文を下の欄に貼り付けてください（長押し→ペースト）。貼り付けると自動で読み込みます。');
+  $('pd').scrollIntoView({block:'start'});
+  try{$('paste').focus()}catch(e){}
+}
+window.addEventListener('hashchange',openPaste);
+$('paste').addEventListener('paste',()=>setTimeout(()=>{if($('paste').value.trim()){$('pb').click();try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}},80));
 const lastA=store.get('ndr.last',null);
 const savedStart=store.get('ndr.start',-1);
 if(lastA&&lastA.paras&&lastA.paras.length)render(lastA,false);else render(SAMPLE,true);
 if(savedStart>=0)setStart(words()[savedStart]||null);
 drawVoc();
+openPaste();
 }
 </script>
 </body>
