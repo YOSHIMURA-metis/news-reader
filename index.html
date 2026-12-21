@@ -126,7 +126,7 @@ aside>p{font-size:14px;color:var(--mute);margin:0 0 12px}
   <div class="ctrl">
     <h3>読み上げ</h3>
     <p id="from">開始位置：記事の先頭</p>
-    <label class="vsel">声<select id="voice"><option value="buttery">Claude ボイス（やわらか）</option><option value="airy">Claude ボイス（軽やか）</option><option value="glassy">Claude ボイス（クリア）</option><option value="rounded">Claude ボイス（落ち着き）</option><option value="device">端末の音声</option></select></label>
+    <label class="vsel">声<select id="voice"><option value="buttery">Claude ボイス（やわらか）</option><option value="airy">Claude ボイス（軽やか）</option><option value="glassy">Claude ボイス（クリア）</option><option value="rounded">Claude ボイス（落ち着き）</option><option value="device">端末の音声（おすすめを自動）</option><optgroup label="端末の音声から選ぶ" id="devg"></optgroup></select></label>
     <div class="btns"><button type="button" id="play">お手本を聞く</button><button type="button" id="slow">ゆっくり：オフ</button><button type="button" id="reset" hidden>先頭に戻す</button><button type="button" id="pick">段落を選んで聞く</button><button type="button" id="pplay" class="pri" hidden>選んだ段落を聞く</button><button type="button" id="pclr" hidden>選択を解除</button><button type="button" id="edit">不要な段落を消す</button><button type="button" id="undo" hidden>元に戻す</button></div>
     <p id="hint" hidden></p>
   </div>
@@ -169,11 +169,11 @@ const SAMPLE={title:"City Unveils Plan to Cool Streets With Reflective Pavement"
 "If the trial proves successful, the council intends to roll out the program citywide by the end of next year, contingent on securing additional funding."]};
 
 let S=null, cur=null, cache={}, vocab=store.get('ndr.vocab',[]), slow=false;
-let T=null;
+let T=null,ttsOn=false;
 try{window.claude?.use?.("sample")?.then(s=>{S=s}).catch(()=>{})}catch(e){}
-const noTts=()=>{const v=document.getElementById('voice');[...v.options].forEach(o=>{if(o.value!=='device')o.disabled=true});v.value='device'};
+const noTts=()=>{const v=document.getElementById('voice');[...v.options].forEach(o=>{if(!/^dev/.test(o.value))o.remove()});if(!/^dev/.test(v.value))v.value='device'};
 if(!window.claude)setTimeout(noTts,0);
-try{window.claude?.use?.("tts")?.then(t=>{T=t;if(!t)noTts();if(t){t.onLine(({id})=>{if(id!=null)hl(+id)});t.onState(({state})=>{if(state==='idle'&&playing&&engine()==='claude')stop()})}}).catch(()=>{})}catch(e){}
+try{window.claude?.use?.("tts")?.then(t=>{T=t;if(!t)noTts();if(t){t.onLine(({id})=>{if(id!=null)hl(+id)});t.onState(({state})=>{if(state==='speaking')ttsOn=true;if(state==='idle'&&playing&&engine()==='claude')stop()})}}).catch(()=>{})}catch(e){}
 
 function render(a,isSample){
   $('smp').style.display=isSample?'block':'none';
@@ -416,29 +416,79 @@ $('undo').addEventListener('click',()=>{
 document.addEventListener('keydown',e=>{if(e.key==='Escape')hide()});
 
 const vEl=$('voice');
-vEl.value=store.get('ndr.voice','buttery');
-vEl.addEventListener('change',()=>{store.set('ndr.voice',vEl.value);if(playing)stop()});
-function engine(){return T&&vEl.value!=='device'?'claude':'device'}
-let bestV=null;
+const savedVoice=store.get('ndr.voice',window.claude?'buttery':'device');
+vEl.value=savedVoice;if(!vEl.value)vEl.value='device';
+vEl.addEventListener('change',()=>{
+  store.set('ndr.voice',vEl.value);if(playing)stop();
+  if(/^dev/.test(vEl.value)||vEl.value==='device')speakDevice('Hello. This is how I sound when I read the news.');
+  else if(T)speak('Hello. This is how I sound when I read the news.');
+});
+function engine(){return T&&!/^dev/.test(vEl.value)&&vEl.value!=='device'?'claude':'device'}
+let bestV=null,devVoices=[];
+const NOVELTY=/^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|kathy|grandma|grandpa|rocko|shelley|sandy|flo|eddy|reed|deranged|hysterical|pipe organ)\b/i;
+const REG={US:'米国',GB:'英国',AU:'豪州',CA:'カナダ',IE:'アイルランド',IN:'インド',ZA:'南アフリカ',NZ:'NZ',SC:'スコットランド'};
+const rank=v=>(/natural|neural|premium|enhanced|siri/i.test(v.name)?0:/google|samantha|ava|aria|jenny|zoe|evan|daniel|karen|moira|serena|tom|alex|allison|susan/i.test(v.name)?1:v.localService?3:2);
 function pickVoice(){
   try{
-    const vs=speechSynthesis.getVoices().filter(v=>/^en[-_](US|GB|AU|CA)/i.test(v.lang));
-    const rank=v=>(/natural|neural|premium|enhanced|siri/i.test(v.name)?0:/google|samantha|ava|aria|jenny|zoe|evan|daniel/i.test(v.name)?1:v.localService?3:2);
-    bestV=vs.sort((a,b)=>rank(a)-rank(b))[0]||null;
+    const vs=speechSynthesis.getVoices().filter(v=>/^en[-_]/i.test(v.lang)&&!NOVELTY.test(v.name));
+    const seen=new Set();
+    devVoices=vs.sort((a,b)=>rank(a)-rank(b)||a.lang.localeCompare(b.lang)||a.name.localeCompare(b.name)).filter(v=>{const k=v.name+'|'+v.lang;if(seen.has(k))return false;seen.add(k);return true});
+    bestV=devVoices.find(v=>/en[-_](US|GB)/i.test(v.lang))||devVoices[0]||null;
+    const g=$('devg');if(!g)return;
+    g.innerHTML='';
+    devVoices.forEach(v=>{
+      const o=document.createElement('option');
+      const rg=(v.lang.split(/[-_]/)[1]||'').toUpperCase();
+      o.value='dev:'+v.name+'|'+v.lang;
+      o.textContent=v.name.replace(/\s*\((enhanced|premium)\)/i,'')+'（'+(REG[rg]||rg||'英語')+(/premium|enhanced|natural|neural/i.test(v.name)?'・高音質':'')+'）';
+      g.appendChild(o);
+    });
+    g.hidden=!devVoices.length;
+    const want=store.get('ndr.voice','');
+    if(/^dev:/.test(want)&&devVoices.some(v=>'dev:'+v.name+'|'+v.lang===want))vEl.value=want;
   }catch(e){}
 }
-try{pickVoice();speechSynthesis.onvoiceschanged=pickVoice}catch(e){}
+function chosenVoice(){
+  if(/^dev:/.test(vEl.value)){const k=vEl.value.slice(4);return devVoices.find(v=>v.name+'|'+v.lang===k)||bestV}
+  return bestV;
+}
+try{pickVoice();speechSynthesis.onvoiceschanged=pickVoice;setTimeout(pickVoice,600);setTimeout(pickVoice,2000)}catch(e){}
+let noteT;
+function note(m){const n=$('hint');n.textContent=m;n.hidden=false;clearTimeout(noteT);noteT=setTimeout(()=>{if(!$('body').classList.contains('picking')&&!$('body').classList.contains('editing'))n.hidden=true},9000)}
+const SILENT='音が出ないときは、音量と消音（マナー）モードを確認してください。それでも出なければ「声」を切り替えてみてください。';
+let unlocked=false;
+function unlock(){
+  if(unlocked)return;unlocked=true;
+  try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(e){}
+}
+document.addEventListener('touchend',unlock,{once:true,passive:true});
+document.addEventListener('mousedown',unlock,{once:true});
 function speakDevice(t,onend){
+  if(!('speechSynthesis' in window)||typeof SpeechSynthesisUtterance==='undefined'){
+    note('この画面では端末の音声が使えません。「声」をClaudeボイスにするか、Safariで開いてください。');return false;
+  }
   try{
-    speechSynthesis.cancel();
-    const u=new SpeechSynthesisUtterance(t);u.lang=bestV?bestV.lang:'en-US';if(bestV)u.voice=bestV;u.rate=slow?0.8:1;
+    const ss=speechSynthesis;
+    const u=new SpeechSynthesisUtterance(t);const cv=chosenVoice();u.lang=cv?cv.lang:'en-US';if(cv)u.voice=cv;u.rate=slow?0.8:1;u.volume=1;
+    let started=false;u.onstart=()=>{started=true};
+    u.onerror=e=>{if(e.error&&e.error!=='interrupted'&&e.error!=='canceled'){note('端末の音声で読み上げできませんでした（'+e.error+'）。'+SILENT)}};
     if(onend)u.onend=onend;
-    speechSynthesis.speak(u);return true;
-  }catch(e){return false}
+    const go=()=>{try{ss.resume()}catch(e){};ss.speak(u)};
+    if(ss.speaking||ss.pending){ss.cancel();setTimeout(go,120)}else go();
+    setTimeout(()=>{if(!started&&!ss.speaking)note(SILENT)},3000);
+    return true;
+  }catch(e){note('端末の音声で読み上げできませんでした。');return false}
+}
+function claudeFail(e){
+  const c=e&&e.code;
+  if(c==='not_granted')note('Claudeボイスが許可されていないため、端末の音声に切り替えました。');
+  else if(c==='rate_limited')note('Claudeボイスが混み合っているため、端末の音声に切り替えました。');
+  else note('Claudeボイスで再生できなかったため、端末の音声に切り替えました'+(c?'（'+c+'）':'')+'。');
+  if(c==='not_granted'){vEl.value='device';store.set('ndr.voice','device')}
 }
 function speak(t){
   if(engine()==='claude'){
-    T.speak(t.slice(0,2000),{voice:vEl.value,rate:slow?0.8:1}).catch(e=>{if(e&&(e.code==='not_granted'||e.code==='rate_limited'))speakDevice(t)});
+    T.speak(t.slice(0,2000),{voice:vEl.value,rate:slow?0.8:1}).catch(e=>{if(e&&/stop/.test(e.code||''))return;claudeFail(e);speakDevice(t)});
     return true;
   }
   return speakDevice(t);
@@ -485,11 +535,13 @@ function playQueue(q,btn){
   stop();
   curQ=q;playing=true;btn.textContent='停止';
   if(engine()==='claude'){
-    hl(0);
+    hl(0);ttsOn=false;
+    const myQ=q;
+    setTimeout(()=>{if(playing&&curQ===myQ&&!ttsOn){claudeFail({code:'no_audio'});const keep=vEl.value;vEl.value='device';playQueue(q,btn);vEl.value=keep}},7000);
     T.speak(q.map((it,k)=>({text:it.t.slice(0,2000),voice:vEl.value,rate:slow?0.8:1,id:String(k)}))).then(()=>{if(playing)stop()}).catch(e=>{
-      if(!playing)return;
-      if(e&&(e.code==='not_granted'||e.code==='rate_limited')){vEl.value='device';playQueue(q,btn);status('Claudeの音声が使えなかったため、端末の音声で読み上げます。')}
-      else stop();
+      if(!playing||(e&&/stop/.test(e.code||'')))return;
+      claudeFail(e);
+      const keep=vEl.value;vEl.value='device';playQueue(q,btn);if(!(e&&e.code==='not_granted'))vEl.value=keep;
     });
     return;
   }
