@@ -35,6 +35,11 @@ header p{margin:0;color:var(--mute);font-size:14px}
 details summary{cursor:pointer;color:var(--blue);font-weight:600;min-height:32px}
 details textarea{min-height:140px;margin:8px 0}
 #st{font-size:14px;color:var(--mute);margin:0}
+.imgrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.lbtn{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font-weight:600;cursor:pointer}
+.lbtn:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+.imgrow small{color:var(--mute);font-size:13px}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
 #st.err{color:var(--acc)}
 </style>
 <header><div class="wrap"><h1>英語ニュース音読リーダー</h1><p>単語はタップ、フレーズはドラッグ（長押し）で選ぶと日本語訳が出ます</p></div></header>
@@ -44,6 +49,7 @@ details textarea{min-height:140px;margin:8px 0}
     <textarea id="paste" placeholder="ニュースページで本文を選択してコピーし、ここに貼り付けてください。1行目はタイトルとして扱います。"></textarea>
     <button type="button" id="pb">この本文で読む</button>
   </details>
+  <div class="imgrow"><label class="lbtn" id="imgl">写真・PDFから読み取る<input class="vh" id="img" type="file" accept="image/*,application/pdf,.pdf" multiple></label><small>写真（カメラ撮影も可）やPDFから英文を読み取ります。複数ページはまとめて選べます。</small></div>
   <p id="st" role="status"></p>
 </div></section>
 
@@ -271,6 +277,130 @@ $('uf').addEventListener('submit',async e=>{
   a=await aiTrim(a);
   render(a,false);status('読み込みました（'+a.paras.length+'段落）');
   $('art').scrollIntoView({behavior:'smooth'});
+});
+async function shrink(file){
+  const url=URL.createObjectURL(file);
+  try{
+    const img=new Image();
+    await new Promise((r,j)=>{img.onload=r;img.onerror=j;img.src=url});
+    const s=Math.min(1,2000/Math.max(img.naturalWidth,img.naturalHeight));
+    const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*s);c.height=Math.round(img.naturalHeight*s);
+    const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
+    return await new Promise(r=>c.toBlob(b=>r(b||file),'image/jpeg',0.88));
+  }catch(e){return file}finally{URL.revokeObjectURL(url)}
+}
+async function ocrClaude(blobs){
+  status('Claudeが写真から本文を読み取っています…（'+blobs.length+'枚）');
+  const prompt='写真に写っている英語の記事を読み取ってください。写真は記事の順番どおりです。\n'+
+    '記事の本文と本文中の小見出しだけを、元の英文のまま正確に書き起こします。広告、写真キャプション、ページ番号、ヘッダー・フッター、他の記事、メニューは除外します。\n'+
+    '段組みや改行で途切れた文はつなげ、行末のハイフンで分かれた単語は元に戻します。読めない部分は推測で補わず、そのまま飛ばします。\n'+
+    'JSONだけを返す: {"title":"記事の見出し（なければ空文字）","paras":["段落1","## 小見出し","段落2"]}';
+  const r=await S.json(prompt,{images:blobs,modelTier:'default'});
+  const paras=(r&&Array.isArray(r.paras)?r.paras:[]).map(p=>String(p).replace(/\s+/g,' ').trim()).filter(Boolean);
+  return {title:(r&&r.title?String(r.title).trim():''),src:'',paras};
+}
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
+async function ocrLocal(blobs){
+  status('文字読み取りの準備をしています…（初回は少し時間がかかります）');
+  if(!window.Tesseract)await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+  let txt='';
+  for(let i=0;i<blobs.length;i++){
+    const {data}=await Tesseract.recognize(blobs[i],'eng',{logger:m=>{if(m.status==='recognizing text')status('文字を読み取り中…（'+(i+1)+'/'+blobs.length+'枚目 '+Math.round(m.progress*100)+'%）')}});
+    txt+=data.text+'\n\n';
+  }
+  const blocks=txt.replace(/-\n(?=[a-z])/g,'').split(/\n\s*\n/).map(b=>b.replace(/\s*\n\s*/g,' ').replace(/\s+/g,' ').trim()).filter(Boolean);
+  return fromPaste(blocks.join('\n'));
+}
+const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+async function pdfLib(){
+  if(!window.pdfjsWorker)await loadScript(PDFJS+'pdf.worker.min.js');
+  if(!window.pdfjsLib)await loadScript(PDFJS+'pdf.min.js');
+  pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js';
+  return pdfjsLib;
+}
+async function readPdf(file,pageImgs){
+  const lib=await pdfLib();
+  const doc=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,useSystemFonts:true}).promise;
+  const n=Math.min(doc.numPages,30);let out=[];
+  for(let p=1;p<=n;p++){
+    status('PDFを読み込み中…（'+p+'/'+n+'ページ）');
+    const page=await doc.getPage(p);
+    const tc=await page.getTextContent();
+    const lines=[];let cur='',lastY=null,lastH=10;
+    for(const it of tc.items){
+      if(!('str' in it))continue;
+      const y=it.transform[5],hh=it.height||Math.abs(it.transform[3])||lastH;
+      if(lastY!==null&&Math.abs(y-lastY)>hh*0.6){lines.push({t:cur,y:lastY,h:lastH});cur=''}
+      cur+=it.str;if(it.hasEOL){lines.push({t:cur,y,h:hh});cur='';lastY=null;lastH=hh;continue}
+      lastY=y;lastH=hh;
+    }
+    if(cur)lines.push({t:cur,y:lastY,h:lastH});
+    let txt='';
+    lines.forEach((l,i)=>{
+      const prev=lines[i-1];
+      const gap=prev&&prev.y!=null&&l.y!=null?Math.abs(prev.y-l.y):0;
+      txt+=(i&&gap>Math.max(l.h,prev.h)*1.7?'\n\n':'\n')+l.t.trim();
+    });
+    out.push(txt);
+    if(pageImgs&&p<=10){
+      const vp=page.getViewport({scale:1});const s=Math.min(2.5,1700/vp.width);const v2=page.getViewport({scale:s});
+      const c=document.createElement('canvas');c.width=v2.width;c.height=v2.height;
+      const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+      try{await page.render({canvasContext:g,viewport:v2}).promise;pageImgs.push(await new Promise(r=>c.toBlob(r,'image/jpeg',0.85)))}catch(e){}
+    }
+  }
+  return out.join('\n\n');
+}
+function textToBlocks(txt){
+  return txt.replace(/-\n(?=[a-z])/g,'').split(/\n\s*\n/).map(b=>b.replace(/\s*\n\s*/g,' ').replace(/\s+/g,' ').trim()).filter(Boolean);
+}
+async function structClaude(txt){
+  status('Claudeが本文を整えています…');
+  const prompt='以下はPDFから取り出した英語の記事のテキストです。改行や段組みが崩れています。\n'+
+    '記事の本文と本文中の小見出しだけを、英文の単語は変えずに段落ごとに整えてください。広告、キャプション、ページ番号、ヘッダー・フッター、参考文献の一覧、他の記事は除外します。行末のハイフンで分かれた単語は元に戻します。\n'+
+    'JSONだけを返す: {"title":"記事の見出し（なければ空文字）","paras":["段落1","## 小見出し","段落2"]}\n\nテキスト:\n'+txt.slice(0,30000);
+  const r=await S.json(prompt,{modelTier:'default'});
+  const paras=(r&&Array.isArray(r.paras)?r.paras:[]).map(p=>String(p).replace(/\s+/g,' ').trim()).filter(Boolean);
+  return {title:(r&&r.title?String(r.title).trim():''),src:'',paras};
+}
+$('img').addEventListener('change',async e=>{
+  const files=[...e.target.files];e.target.value='';
+  if(!files.length)return;
+  $('imgl').style.opacity=.5;$('imgl').style.pointerEvents='none';
+  try{
+    if(window.claude&&!S){try{S=await window.claude.use('sample')}catch(err){}}
+    if(window.claude&&!S)throw {msg:'Claudeに接続できませんでした。少し待ってからもう一度試してください。'};
+    const isPdf=f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name);
+    let text='',imgs=[];
+    for(const f of files){
+      if(isPdf(f)){
+        const pageImgs=[];
+        let t='';
+        try{t=await readPdf(f,pageImgs)}catch(err){throw {msg:'PDFを開けませんでした（パスワード付きや破損したファイルは読めません）。'}}
+        if(t.replace(/\s/g,'').length>200)text+=t+'\n\n';else imgs.push(...pageImgs);
+      }else{status('写真を準備しています…');imgs.push(await shrink(f))}
+    }
+    let a={title:'',src:'',paras:[]};
+    if(text){
+      if(S)a=await structClaude(text);
+      else{a=fromPaste(textToBlocks(text).join('\n'))||a;a=await aiTrim(a)}
+    }
+    if(imgs.length){
+      let b=null;
+      if(S){
+        let ok=true;try{const lim=await S.limits();ok=!!(lim&&lim.images)}catch(err){}
+        if(!ok)throw {msg:'このページではClaudeに画像を送れませんでした。'};
+        b=await ocrClaude(imgs);
+      }else b=await ocrLocal(imgs);
+      if(b){a={title:a.title||b.title,src:'',paras:a.paras.concat(b.paras)}}
+    }
+    if(!a||!a.paras.length)throw {msg:'英文を読み取れませんでした。写真なら文字が大きくはっきり写るように撮り直してください。'};
+    render(a,false);status('読み込みました（'+a.paras.length+'段落）');
+    $('art').scrollIntoView({behavior:'smooth'});
+  }catch(err){
+    const c=err&&err.code;
+    status(err&&err.msg?err.msg:c==='rate_limited'?'混み合っています。少し時間をおいてもう一度試してください。':c==='not_granted'?'Claudeの利用が許可されていません。確認画面で許可してください。':'読み取れませんでした。もう一度試してください。',1);
+  }finally{$('imgl').style.opacity='';$('imgl').style.pointerEvents=''}
 });
 $('pb').addEventListener('click',async()=>{
   let a=fromPaste($('paste').value); if(!a||!a.paras.length){status('本文を貼り付けてください',1);return}
