@@ -109,14 +109,21 @@ aside h3 span{font:600 14px "Schibsted Grotesk",sans-serif;color:var(--acc)}
 .vsel{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;margin:0 0 10px}
 .vsel select{flex:1;font-size:16px;min-height:40px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 .btns button{flex:1 1 130px}
+#ctab{display:none}
 @media(max-width:959px){
- .ctrl{position:fixed;left:0;right:0;bottom:0;z-index:8;margin:0;border:0;border-top:2px solid var(--ink);border-radius:0;padding:8px 12px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.12)}
- .ctrl h3{display:none}
- .vsel{margin:0 0 6px}.vsel select{min-height:36px}
- #from{font-size:12px;margin:0 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .ctrl{position:fixed;left:0;right:0;bottom:0;z-index:8;margin:0;border:0;border-top:2px solid var(--ink);border-radius:16px 16px 0 0;padding:0 12px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.15);max-height:80vh;overflow-y:auto;overscroll-behavior:contain}
+ #ctab{display:flex;width:100%;min-height:40px;padding:6px 0 4px;border:0;border-radius:0;background:none;flex-direction:column;align-items:center;gap:4px;font-size:13px;font-weight:600;color:var(--mute);position:sticky;top:0;background:var(--bg);z-index:1}
+ #ctab::before{content:"";width:44px;height:5px;border-radius:3px;background:var(--line)}
+ .ctrl h3,.ctrl .vsel,.ctrl #from{display:none}
  .btns{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
  .btns button{flex:none}
  #hint{margin:6px 0 0;font-size:13px}
+ .ctrl.open{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+ .ctrl.open .vsel{display:flex;margin:4px 0 12px}
+ .ctrl.open .vsel select{min-height:44px}
+ .ctrl.open #from{display:block;font-size:14px;margin:0 0 12px;white-space:normal}
+ .ctrl.open .btns{flex-wrap:wrap;overflow:visible}
+ .ctrl.open .btns button{flex:1 1 140px}
  main .wrap{padding-bottom:200px}
  #pop{bottom:calc(112px + env(safe-area-inset-bottom))!important}
 }
@@ -129,7 +136,8 @@ aside>p{font-size:14px;color:var(--mute);margin:0 0 12px}
 @media(min-width:960px){aside{position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);overflow:auto}}
 </style>
 <aside>
-  <div class="ctrl">
+  <div class="ctrl" id="ctrl">
+    <button type="button" id="ctab" aria-expanded="false" aria-controls="ctrl">タップで全項目を表示</button>
     <h3>読み上げ</h3>
     <p id="from">開始位置：記事の先頭</p>
     <label class="vsel">声<select id="voice"><option value="buttery">Claude ボイス（やわらか）</option><option value="airy">Claude ボイス（軽やか）</option><option value="glassy">Claude ボイス（クリア）</option><option value="rounded">Claude ボイス（落ち着き）</option><option value="device">端末の音声（おすすめを自動）</option><optgroup label="端末の音声から選ぶ" id="devg"></optgroup></select></label>
@@ -441,8 +449,15 @@ async function translate(t,ctx){
 }
 
 let last='',seq=0;
+function panel(open){
+  $('ctrl').classList.toggle('open',open);
+  $('ctab').setAttribute('aria-expanded',open);
+  $('ctab').textContent=open?'タップで小さくする':'タップで全項目を表示';
+}
+$('ctab').addEventListener('click',()=>panel(!$('ctrl').classList.contains('open')));
 async function show(t,par){
   t=t.replace(/\s+/g,' ').trim();
+  if($('ctrl').classList.contains('open'))panel(false);
   if(!t||t.length>200||t===last)return;
   last=t; const my=++seq;
   $('pen').textContent=t;$('pja').textContent='訳を調べています…';$('plit').textContent='';$('pnote').textContent='';
