@@ -125,7 +125,7 @@ aside h3 span{font:600 14px "Schibsted Grotesk",sans-serif;color:var(--acc)}
  .ctrl.open .btns{flex-wrap:wrap;overflow:visible}
  .ctrl.open .btns button{flex:1 1 140px}
  main .wrap{padding-bottom:200px}
- #pop{bottom:calc(112px + env(safe-area-inset-bottom))!important}
+ #pop{bottom:calc(112px + env(safe-area-inset-bottom))!important;max-height:calc(100vh - 128px - env(safe-area-inset-bottom))!important;max-height:calc(100dvh - 128px - env(safe-area-inset-bottom))!important}
 }
 aside>p{font-size:14px;color:var(--mute);margin:0 0 12px}
 #voc{list-style:none;margin:0 0 12px;padding:0;border-top:2px solid var(--ink)}
@@ -152,8 +152,12 @@ aside>p{font-size:14px;color:var(--mute);margin:0 0 12px}
 </div></main>
 
 <style>
-#pop{position:fixed;right:16px;bottom:16px;width:min(440px,calc(100% - 24px));background:var(--bg);border:2px solid var(--ink);border-radius:14px;padding:16px 18px calc(16px + env(safe-area-inset-bottom));box-shadow:0 12px 40px rgba(0,0,0,.25);display:none;z-index:9}
-#pop.on{display:block}
+#pop{position:fixed;right:16px;bottom:16px;width:min(440px,calc(100% - 24px));background:var(--bg);border:2px solid var(--ink);border-radius:14px;padding:16px 18px calc(16px + env(safe-area-inset-bottom));box-shadow:0 12px 40px rgba(0,0,0,.25);display:none;flex-direction:column;max-height:calc(100vh - 32px);z-index:9}
+#pop.on{display:flex}
+#ptx{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;margin-bottom:10px;flex:0 1 auto;min-height:0}
+#pop .row{flex:none}
+#pop.long #pen{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:15px;font-weight:400;color:var(--mute);line-height:1.5}
+#pop.long #pja{font-size:17px;font-weight:500;line-height:1.7;color:var(--ink)}
 @media(max-width:600px){#pop{right:12px;bottom:12px}}
 #pen{font:600 20px/1.3 Literata,Georgia,serif;margin:0 40px 6px 0;overflow-wrap:anywhere}
 #pja{font-size:21px;font-weight:700;line-height:1.4;margin:0 0 6px;color:var(--acc)}
@@ -164,7 +168,7 @@ aside>p{font-size:14px;color:var(--mute);margin:0 0 12px}
 </style>
 <div id="pop" role="dialog" aria-label="翻訳">
   <button class="x" type="button" id="px" aria-label="閉じる">×</button>
-  <p id="pen"></p><p id="pja"></p><p id="plit"></p><p id="pnote"></p>
+  <div id="ptx" tabindex="0"><p id="pen"></p><p id="pja"></p><p id="plit"></p><p id="pnote"></p></div>
   <div class="row"><button type="button" id="psay">発音を聞く</button><button type="button" id="pset">ここを開始位置に</button><button type="button" class="pri" id="pfrom">ここから聞く</button></div>
 </div>
 
@@ -428,15 +432,19 @@ function sentenceOf(par,sel){
   return (ss.find(s=>s.includes(sel))||par).trim().slice(0,500);
 }
 
+const LONG=200,MAXT=3000;
 async function translate(t,ctx){
   const key=t.toLowerCase()+'|'+ctx;
   if(cache[key])return cache[key];
   let res;
+  const long=t.length>LONG;
   if(S){
-    const prompt='あなたは日本人の英語学習者のための英和辞書です。ニュース記事の文中で選ばれた英語表現を、その文脈での意味で訳してください。\n'+
+    const prompt=long?'次の英文を、省略や要約をせず、最初から最後まで自然な日本語に訳してください。\n'+
+      'JSONだけを返す: {"ja":"全文の日本語訳","lit":"","note":""}\n英文: '+t:
+      'あなたは日本人の英語学習者のための英和辞書です。ニュース記事の文中で選ばれた英語表現を、その文脈での意味で訳してください。\n'+
       'JSONだけを返す: {"ja":"文脈に合う自然な日本語訳","lit":"品詞と辞書的な意味（短く、複数可。例: 動 抑制する／名 縁石）","note":"文中でのニュアンス・用法・熟語の解説（日本語40字以内、不要なら空文字）"}\n'+
       '選択: '+t+'\n文: '+ctx;
-    try{res=await S.json(prompt,{modelTier:'quick'})}catch(e){
+    try{res=await S.json(prompt,{modelTier:long?'default':'quick'})}catch(e){
       if(e&&e.code==='not_granted')S=null; else throw e;
     }
   }
@@ -458,16 +466,21 @@ $('ctab').addEventListener('click',()=>panel(!$('ctrl').classList.contains('open
 async function show(t,par){
   t=t.replace(/\s+/g,' ').trim();
   if($('ctrl').classList.contains('open'))panel(false);
-  if(!t||t.length>200||t===last)return;
+  if(!t||t===last)return;
   last=t; const my=++seq;
   $('pen').textContent=t;$('pja').textContent='訳を調べています…';$('plit').textContent='';$('pnote').textContent='';
-  $('pop').classList.add('on');
+  $('pop').classList.toggle('long',t.length>LONG);
+  $('pop').classList.add('on');$('ptx').scrollTop=0;
+  if(t.length>MAXT){
+    $('pen').textContent=t.slice(0,80)+' …';
+    $('pja').textContent='選択が長すぎます（'+t.length+'文字）。'+MAXT+'文字以内で選んでください。';return;
+  }
   try{
     const r=await translate(t,sentenceOf(par,t));
     if(my!==seq)return;
     $('pja').textContent=r.ja||'（訳が見つかりませんでした）';
     $('plit').textContent=r.lit||'';$('pnote').textContent=r.note||'';
-    if(r.ja)save(t,r.ja);
+    if(r.ja&&t.length<=LONG)save(t,r.ja);
   }catch(e){
     if(my!==seq)return;
     $('pja').textContent='翻訳できませんでした';
@@ -633,16 +646,36 @@ function claudeFail(e){
 }
 function speak(t){
   if(engine()==='claude'){
-    T.speak(t.slice(0,2000),{voice:vEl.value,rate:slow?0.8:1}).catch(e=>{if(e&&/stop/.test(e.code||''))return;claudeFail(e);speakDevice(t)});
+    T.speak(splitText(t,1800).map(x=>({text:x,voice:vEl.value,rate:slow?0.8:1})),{voice:vEl.value,rate:slow?0.8:1}).catch(e=>{if(e&&/stop/.test(e.code||''))return;claudeFail(e);speakDevice(t)});
     return true;
   }
   return speakDevice(t);
 }
 let curQ=[];
+function toView(it){
+  const p=it.p,bar=$('ctrl'),fixed=getComputedStyle(bar).position==='fixed';
+  const room=innerHeight-(fixed?bar.offsetHeight:0)-32,r=p.getBoundingClientRect();
+  const el=it.s&&r.height>room?it.s:p,top=el.getBoundingClientRect().top;
+  const y=scrollY+top-(r.height>room?16:16+(room-r.height)/2);
+  scrollTo({top:Math.max(0,y),behavior:'smooth'});
+}
+function splitText(t,max){
+  if(t.length<=max)return [t];
+  const out=[];let c='';
+  for(const s of t.match(/[^.!?]+(?:[.!?]+["”’)]*\s*|$)|[.!?]+\s*/g)||[t]){
+    if(c&&(c+s).length>max){out.push(c);c=''}
+    c+=s;
+    while(c.length>max){let k=c.lastIndexOf(' ',max);if(k<1)k=max;out.push(c.slice(0,k));c=c.slice(k)}
+  }
+  if(c.trim())out.push(c);
+  return out;
+}
 function hl(i){
+  const same=curQ[i]&&curQ[i].p.classList.contains('reading');
+  if(same)return;
   document.querySelectorAll('#body .blk.reading').forEach(p=>p.classList.remove('reading'));
   const it=curQ[i];if(!it||!playing)return;
-  it.p.classList.add('reading');it.p.scrollIntoView({behavior:'smooth',block:'center'});
+  it.p.classList.add('reading');toView(it);
 }
 $('psay').addEventListener('click',()=>speak($('pen').textContent));
 let playing=false,startW=null;
@@ -674,10 +707,12 @@ function playFrom(w){
     const ws=[...p.querySelectorAll('.w')];
     first=ws.slice(ws.indexOf(w)).map(x=>x.textContent).join(' ');
   }
-  playQueue(ps.slice(pi).map((p,k)=>({p,t:k===0&&first?first:p.textContent})),$('play'));
+  playQueue(ps.slice(pi).map((p,k)=>({p,s:k===0&&w?w:null,t:k===0&&first?first:p.textContent})),$('play'));
 }
 function playQueue(q,btn){
   stop();
+  const max=engine()==='claude'?1800:300;
+  q=q.flatMap(it=>splitText(it.t,max).map(t=>({p:it.p,s:it.s,t})));
   curQ=q;playing=true;btn.textContent='停止';
   if(engine()==='claude'){
     hl(0);ttsOn=false;
@@ -692,10 +727,9 @@ function playQueue(q,btn){
   }
   let i=0;
   const next=()=>{
-    document.querySelectorAll('#body .blk.reading').forEach(p=>p.classList.remove('reading'));
-    if(!playing||i>=q.length){stop();return}
-    const it=q[i++];it.p.classList.add('reading');
-    it.p.scrollIntoView({behavior:'smooth',block:'center'});
+    if(!playing||curQ!==q)return;
+    if(i>=q.length){stop();return}
+    hl(i);const it=q[i++];
     if(!speakDevice(it.t,next))stop();
   };
   next();
