@@ -163,7 +163,7 @@ aside>p{font-size:14px;color:var(--mute);margin:0 0 12px}
 #pja{font-size:21px;font-weight:700;line-height:1.4;margin:0 0 6px;color:var(--acc)}
 #plit{font-size:14px;color:var(--ink);margin:0 0 4px}
 #pnote{font-size:14px;color:var(--mute);margin:0 0 12px}
-#pop .x{position:absolute;top:8px;right:8px;width:44px;padding:0;border:0;font-size:24px;background:none}
+#pop .x{z-index:2;position:absolute;top:8px;right:8px;width:44px;padding:0;border:0;font-size:24px;background:none}
 #pop .row button{min-height:40px}
 </style>
 <div id="pop" role="dialog" aria-label="翻訳">
@@ -488,7 +488,11 @@ async function show(t,par){
     last='';
   }
 }
-function hide(){$('pop').classList.remove('on');last='';document.querySelectorAll('.w.now').forEach(w=>w.classList.remove('now'))}
+let st,closedAt=0;
+function hide(){
+  clearTimeout(st);seq++;closedAt=Date.now();
+  try{const s=getSelection();if(s&&!s.isCollapsed)s.removeAllRanges()}catch(e){}
+  $('pop').classList.remove('on');last='';document.querySelectorAll('.w.now').forEach(w=>w.classList.remove('now'))}
 
 const strip=s=>s.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g,'');
 $('body').addEventListener('click',e=>{
@@ -512,9 +516,9 @@ $('body').addEventListener('click',e=>{
   w.classList.add('now');cur=w;
   last=''; show(strip(w.textContent),ctxOf(w));
 });
-let st;
 document.addEventListener('selectionchange',()=>{
   clearTimeout(st);
+  if(Date.now()-closedAt<400)return;
   st=setTimeout(()=>{
     const s=getSelection(); if(!s||s.isCollapsed||!s.rangeCount)return;
     if(!$('body').contains(s.anchorNode)||$('body').classList.contains('editing')||$('body').classList.contains('picking'))return;
@@ -525,6 +529,15 @@ document.addEventListener('selectionchange',()=>{
   },650);
 });
 $('px').addEventListener('click',hide);
+let pd0=null;
+document.addEventListener('pointerdown',e=>{pd0=e.isPrimary?{x:e.clientX,y:e.clientY,t:Date.now()}:null});
+document.addEventListener('pointercancel',()=>{pd0=null});
+document.addEventListener('pointerup',e=>{
+  const d=pd0;pd0=null;
+  if(!d||!$('pop').classList.contains('on')||Date.now()-d.t>450||Math.hypot(e.clientX-d.x,e.clientY-d.y)>10)return;
+  if(e.target.closest&&e.target.closest('#pop,.w,button,a,input,select,textarea,label,summary'))return;
+  hide();
+});
 const undo=[];
 function saveDom(){
   const ps=[...$('body').querySelectorAll('.blk')].map(p=>(p.tagName==='H3'?'## ':'')+p.textContent);
