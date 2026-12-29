@@ -522,6 +522,43 @@ function sentenceOf(par,sel){
 }
 
 const LONG=200,MAXT=3000;
+async function getJson(u,ms){
+  const c=new AbortController(),id=setTimeout(()=>c.abort(),ms);
+  try{const r=await fetch(u,{signal:c.signal,referrerPolicy:'no-referrer'});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}
+  finally{clearTimeout(id)}
+}
+const G='sl=en&tl=ja&q=';
+const TR=[
+  {n:'g1',f:async(t,ms)=>{
+    const d=await getJson('https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&dt=bd&'+G+encodeURIComponent(t),ms);
+    return {ja:(d[0]||[]).map(x=>x&&x[0]||'').join(''),lit:(d[1]||[]).map(b=>b[0]+'：'+(b[1]||[]).slice(0,4).join('、')).join('／')};
+  }},
+  {n:'g2',f:async(t,ms)=>{
+    const d=await getJson('https://clients5.google.com/translate_a/t?client=dict-chrome-ex&'+G+encodeURIComponent(t),ms);
+    const x=Array.isArray(d)?d[0]:d;return {ja:String(Array.isArray(x)?x[0]:x||''),lit:''};
+  }},
+  {n:'mm',f:async(t,ms)=>{
+    const out=[];
+    for(const p of splitText(t,440)){
+      const d=await getJson('https://api.mymemory.translated.net/get?langpair=en%7Cja&q='+encodeURIComponent(p.trim()),ms);
+      if(+d.responseStatus!==200||d.quotaFinished)throw new Error('quota');
+      out.push(d.responseData.translatedText);
+    }
+    return {ja:out.join(''),lit:''};
+  }}
+];
+const rest={};
+async function webTranslate(t){
+  const now=Date.now(),ok=TR.filter(x=>!(rest[x.n]>now)),list=ok.concat(TR.filter(x=>!ok.includes(x)));
+  for(const x of list){
+    try{
+      const r=await x.f(t,t.length>LONG?10000:6000);
+      if(r.ja&&r.ja.trim()){rest[x.n]=0;return {ja:r.ja,lit:r.lit||'',note:''}}
+    }catch(e){}
+    rest[x.n]=Date.now()+6e5;
+  }
+  throw {code:navigator.onLine===false?'offline':'web_translate'};
+}
 async function translate(t,ctx){
   const key=t.toLowerCase()+'|'+ctx;
   if(cache[key])return cache[key];
@@ -538,9 +575,7 @@ async function translate(t,ctx){
     }
   }
   if(!res){
-    const r=await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ja&dt=t&dt=bd&q='+encodeURIComponent(t));
-    const d=await r.json();
-    res={ja:(d[0]||[]).map(x=>x[0]).join(''),lit:(d[1]||[]).map(b=>b[0]+'：'+b[1].slice(0,4).join('、')).join('／'),note:''};
+    res=await webTranslate(t);
   }
   cache[key]=res; return res;
 }
@@ -573,7 +608,7 @@ async function show(t,par){
   }catch(e){
     if(my!==seq)return;
     $('pja').textContent='翻訳できませんでした';
-    $('pnote').textContent=e&&e.code==='rate_limited'?'少し時間をおいてもう一度試してください。':'通信状況を確認してもう一度選び直してください。';
+    $('pnote').textContent=e&&e.code==='rate_limited'?'少し時間をおいてもう一度試してください。':e&&e.code==='web_translate'?'翻訳サービスがどれも応答しませんでした。数分おいてからもう一度選んでください。':'通信状況を確認してもう一度選び直してください。';
     last='';
   }
 }
