@@ -32,33 +32,37 @@ header p{margin:0;color:var(--mute);font-size:14px}
 .load .wrap{padding-block:16px;display:grid;gap:10px}
 .row{display:flex;gap:8px;flex-wrap:wrap}
 .row input{flex:1 1 260px}
-details summary{cursor:pointer;color:var(--blue);font-weight:600;min-height:32px}
-details textarea{min-height:140px;margin:8px 0}
+#uf{display:grid;gap:8px}
+#paste{display:block;resize:vertical;min-height:68px;max-height:240px;line-height:1.5}
+.acts{display:flex;gap:8px}
+.acts>*{white-space:nowrap}
+@media(min-width:601px){#rst{margin-left:0!important}}
+.acts .pri{flex:2 1 0;max-width:320px}
+.acts .lbtn{flex:1 0 auto;justify-content:center;max-width:180px}
+#rst{flex:none;margin-left:auto;border-color:transparent;background:none;color:var(--acc);padding:0 10px}
+#st:empty{display:none}
+#st button{min-height:36px;padding:0 12px;margin-left:8px;font-size:14px}
 .sites{display:grid;gap:2px;font-size:14px}
 .sites p{margin:0;display:flex;flex-wrap:wrap;align-items:center;column-gap:16px}
 .sites span{color:var(--mute);font-size:13px}
 .sites a{color:var(--blue);display:inline-flex;align-items:center;min-height:36px;text-underline-offset:3px}
 #st{font-size:14px;color:var(--mute);margin:0}
-.imgrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .lbtn{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font-weight:600;cursor:pointer}
 .lbtn:focus-within{outline:3px solid var(--blue);outline-offset:2px}
-.imgrow small{color:var(--mute);font-size:13px}
 .vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
 #st.err{color:var(--acc)}
 </style>
 <header><div class="wrap"><h1>英語ニュース音読リーダー</h1><p>単語はタップ、フレーズはドラッグ（長押し）で選ぶと日本語訳が出ます</p></div></header>
 <section class="load"><div class="wrap">
-  <form class="row" id="uf"><input id="url" type="url" placeholder="ニュース記事のURLを貼り付け（https://...）" autocomplete="off"><button class="pri" type="submit">読み込む</button><button type="button" id="clip" hidden>コピーした内容を貼って読む</button></form>
+  <form id="uf">
+    <textarea id="paste" rows="2" aria-label="記事のURLまたは英文の本文" placeholder="記事のURLか、英文の本文を貼り付け" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <div class="acts"><button class="pri" type="submit" id="go">読み込む</button><label class="lbtn" id="imgl">写真・PDF<input class="vh" id="img" type="file" accept="image/*,application/pdf,.pdf" multiple></label><button type="button" id="rst">リセット</button></div>
+  </form>
+  <p id="st" role="status"></p>
   <nav class="sites" aria-label="英文記事のサイト">
     <p><span id="sl1">URLで読めるサイト</span><a href="https://www.bbc.com/news" target="_blank" rel="noopener">BBC</a><a href="https://lite.cnn.com/" target="_blank" rel="noopener">CNN</a><a href="https://text.npr.org/" target="_blank" rel="noopener">NPR</a><a href="https://www.theguardian.com/international" target="_blank" rel="noopener">Guardian</a><a href="https://theconversation.com/global" target="_blank" rel="noopener">The Conversation</a><a href="https://www.nippon.com/en/" target="_blank" rel="noopener">Nippon.com（日本の話題）</a><a href="https://breakingnewsenglish.com/" target="_blank" rel="noopener">Breaking News English（やさしめ）</a></p>
     <p><span>本文コピー用</span><a href="https://apnews.com/" target="_blank" rel="noopener">AP</a><a href="https://www3.nhk.or.jp/nhkworld/en/news/" target="_blank" rel="noopener">NHK World</a><a href="https://japantoday.com/" target="_blank" rel="noopener">Japan Today</a></p>
   </nav>
-  <details id="pd"><summary>本文を貼り付けて読む</summary>
-    <textarea id="paste" placeholder="ニュースページで本文を選択してコピーし、ここに貼り付けてください。1行目はタイトルとして扱います。"></textarea>
-    <button type="button" id="pb">この本文で読む</button>
-  </details>
-  <div class="imgrow"><label class="lbtn" id="imgl">写真・PDFから読み取る<input class="vh" id="img" type="file" accept="image/*,application/pdf,.pdf" multiple></label><small>写真（カメラ撮影も可）やPDFから英文を読み取ります。複数ページはまとめて選べます。</small></div>
-  <p id="st" role="status"></p>
 </div></section>
 
 <style>
@@ -299,9 +303,54 @@ function fromPaste(t){
 }
 function status(t,err){$('st').textContent=t;$('st').className=err?'err':''}
 
+let job=0;
+const isUrl=t=>/^https?:\/\/\S+$/i.test(t);
+const canClip=!window.claude&&!!(navigator.clipboard&&navigator.clipboard.readText);
+function goLabel(){$('go').textContent=canClip&&!$('paste').value.trim()?'貼って読む':'読み込む'}
 $('uf').addEventListener('submit',async e=>{
   e.preventDefault();
-  const url=$('url').value.trim(); if(!/^https?:\/\//.test(url)){status('https:// から始まるURLを入れてください',1);return}
+  let t=$('paste').value.trim();
+  if(!t&&canClip){
+    try{t=(await navigator.clipboard.readText()).trim()}catch(err){status('コピーした内容を読めませんでした。「ペースト」を許可するか、欄を長押しして貼り付けてください。',1);return}
+    if(t){$('paste').value=t;goLabel()}
+  }
+  if(!t){status('記事のURLか、英文の本文を貼り付けてください。',1);$('paste').focus();return}
+  if(isUrl(t))loadUrl(t);
+  else if(t.split(/\s+/).length<8)status('記事のURL（https:// から始まるもの）か、英文の本文を貼り付けてください。',1);
+  else loadText(t);
+});
+$('paste').addEventListener('input',goLabel);
+$('paste').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&isUrl($('paste').value.trim())){e.preventDefault();$('uf').requestSubmit()}});
+async function loadText(t){
+  const my=++job;let a=fromPaste(t);
+  if(!a||!a.paras.length){status('英文の本文が見つかりませんでした。',1);return}
+  a=await aiTrim(a);if(my!==job)return;
+  render(a,false);status('読み込みました（'+a.paras.length+'段落）');
+  $('art').scrollIntoView({behavior:'smooth'});
+}
+function emptyView(){
+  render({title:'',src:'',paras:[],cleared:1},false);
+  $('ttl').textContent='';$('smp').style.display='block';
+  $('smp').textContent='記事はまだありません。上の欄にURLか本文を貼り付けて読み込んでください。';
+}
+$('rst').addEventListener('click',()=>{
+  job++;hide();
+  const val=$('paste').value,last=store.get('ndr.last',null),si=startW?words().indexOf(startW):-1;
+  const had=$('smp').style.display==='none';
+  $('paste').value='';goLabel();
+  if(!val&&!had){status('');return}
+  emptyView();
+  status('URL・本文と、表示中の記事を消しました（単語帳は残っています）。');
+  const b=document.createElement('button');b.type='button';b.textContent='元に戻す';
+  b.addEventListener('click',()=>{
+    $('paste').value=val;goLabel();
+    if(had&&last){render(last,false);if(si>=0)setStart(words()[si]||null)}
+    status('元に戻しました。');
+  });
+  $('st').append(b);
+});
+async function loadUrl(url){
+  const my=++job;
   status('記事を読み込み中…');
   let a,why='';
   const tries=[...new Set([better(url),url])];
@@ -319,14 +368,12 @@ $('uf').addEventListener('submit',async e=>{
       why='ページは開けましたが、記事の本文が見つかりませんでした（一覧ページや動画、有料記事では読めません）。';
     }catch(err){why=window.claude?'Claude版ではURLからの読み込みができません。':'読み取りサービスにつながりませんでした。'}
   }
-  if(!a){
-    status(why+'記事ページで本文をコピーし、「本文を貼り付けて読む」から貼り付けてください。',1);
-    $('pd').open=true;return;
-  }
-  a=await aiTrim(a);
+  if(my!==job)return;
+  if(!a){status(why+'記事ページで本文をコピーし、上の欄に貼り付けてください。',1);return}
+  a=await aiTrim(a);if(my!==job)return;
   render(a,false);status('読み込みました（'+a.paras.length+'段落）');
   $('art').scrollIntoView({behavior:'smooth'});
-});
+}
 async function shrink(file){
   const url=URL.createObjectURL(file);
   try{
@@ -415,6 +462,7 @@ async function structClaude(txt){
 $('img').addEventListener('change',async e=>{
   const files=[...e.target.files];e.target.value='';
   if(!files.length)return;
+  const my=++job;
   $('imgl').style.opacity=.5;$('imgl').style.pointerEvents='none';
   try{
     if(window.claude&&!S){try{S=await window.claude.use('sample')}catch(err){}}
@@ -444,6 +492,7 @@ $('img').addEventListener('change',async e=>{
       if(b){a={title:a.title||b.title,src:'',paras:a.paras.concat(b.paras)}}
     }
     if(!a||!a.paras.length)throw {msg:'英文を読み取れませんでした。写真なら文字が大きくはっきり写るように撮り直してください。'};
+    if(my!==job)return;
     render(a,false);status('読み込みました（'+a.paras.length+'段落）');
     $('art').scrollIntoView({behavior:'smooth'});
   }catch(err){
@@ -452,22 +501,7 @@ $('img').addEventListener('change',async e=>{
   }finally{$('imgl').style.opacity='';$('imgl').style.pointerEvents=''}
 });
 if(window.claude)$('sl1').textContent='記事サイト（本文をコピーして貼り付け）';
-else if(navigator.clipboard&&navigator.clipboard.readText)$('clip').hidden=false;
-$('clip').addEventListener('click',async()=>{
-  let t='';
-  try{t=(await navigator.clipboard.readText()).trim()}catch(e){status('コピーした内容を読めませんでした。「ペースト」を許可するか、欄を長押しして貼り付けてください。',1);return}
-  if(/^https?:\/\/\S+$/.test(t)){$('url').value=t;$('uf').requestSubmit();return}
-  if(t.split(/\s+/).length<8){status('記事のURLか本文をコピーしてから押してください。',1);return}
-  $('paste').value=t;$('pb').click();
-});
-$('pb').addEventListener('click',async()=>{
-  let a=fromPaste($('paste').value); if(!a||!a.paras.length){status('本文を貼り付けてください',1);return}
-  $('pb').disabled=true;
-  a=await aiTrim(a);
-  $('pb').disabled=false;
-  render(a,false);status('読み込みました（'+a.paras.length+'段落）');$('pd').open=false;
-  $('art').scrollIntoView({behavior:'smooth'});
-});
+goLabel();
 
 function ctxOf(node){
   const p=(node.nodeType===1?node:node.parentElement)?.closest('.blk'); if(!p)return '';
@@ -769,6 +803,7 @@ function playFrom(w){
   playQueue(ps.slice(pi).map((p,k)=>({p,s:k===0&&w?w:null,t:k===0&&first?first:p.textContent})),$('play'));
 }
 function playQueue(q,btn){
+  if(!q.length){status('先に記事を読み込んでください。',1);return}
   stop();
   const max=engine()==='claude'?1800:300;
   q=q.flatMap(it=>splitText(it.t,max).map(t=>({p:it.p,s:it.s,t})));
@@ -831,6 +866,7 @@ $('clr').addEventListener('click',()=>{
 const CLAUDE_URL='https://claude.ai/artifact/CzExsk8h9xy1yjZw6v1d8K#paste';
 if(!window.claude)$('toClaude').hidden=false;
 $('toClaude').addEventListener('click',async()=>{
+  if(!$('body').querySelector('.blk')){status('先に記事を読み込んでください。',1);return}
   const blks=[...$('body').querySelectorAll('.blk')].map(b=>b.textContent.trim()).filter(Boolean);
   const txt=[$('ttl').textContent.trim(),...blks].filter(Boolean).join('\n\n');
   let ok=false;
@@ -845,16 +881,16 @@ $('toClaude').addEventListener('click',async()=>{
 });
 function openPaste(){
   if(location.hash!=='#paste')return;
-  $('pd').open=true;
-  status('記事の本文を下の欄に貼り付けてください（長押し→ペースト）。貼り付けると自動で読み込みます。');
-  $('pd').scrollIntoView({block:'start'});
+  status('記事の本文を上の欄に貼り付けてください（長押し→ペースト）。貼り付けると自動で読み込みます。');
+  $('uf').scrollIntoView({block:'start'});
   try{$('paste').focus()}catch(e){}
 }
 window.addEventListener('hashchange',openPaste);
-$('paste').addEventListener('paste',()=>setTimeout(()=>{if($('paste').value.trim()){$('pb').click();try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}},80));
+$('paste').addEventListener('paste',()=>setTimeout(()=>{goLabel();if($('paste').value.trim()){$('uf').requestSubmit();try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}},80));
 const lastA=store.get('ndr.last',null);
 const savedStart=store.get('ndr.start',-1);
-if(lastA&&lastA.paras&&lastA.paras.length)render(lastA,false);else render(SAMPLE,true);
+if(lastA&&lastA.cleared)emptyView();
+else if(lastA&&lastA.paras&&lastA.paras.length)render(lastA,false);else render(SAMPLE,true);
 if(savedStart>=0)setStart(words()[savedStart]||null);
 drawVoc();
 openPaste();
