@@ -164,7 +164,7 @@ aside #vst{font-size:14px;margin:0 0 10px}
     <p id="hint" hidden></p>
   </div>
   <h3>単語帳 <span id="cnt">0語</span></h3>
-  <p>調べた語は自動で保存され、本文中に印がつきます。</p>
+  <p>調べた単語・熟語は自動で保存され、本文中に印がつきます。長い文は残しません。</p>
   <div class="vrst" role="group" aria-label="単語帳のリセット"><button type="button" data-r="1">今日だけ残す<small></small></button><button type="button" data-r="7">1週間分残す<small></small></button><button type="button" data-r="0">全部消す<small></small></button></div>
   <p id="vst" role="status"></p>
   <ul id="voc"></ul>
@@ -190,7 +190,7 @@ aside #vst{font-size:14px;margin:0 0 10px}
 <div id="pop" role="dialog" aria-label="翻訳">
   <button class="x" type="button" id="px" aria-label="閉じる">×</button>
   <div id="ptx" tabindex="0"><p id="pen"></p><p id="pja"></p><p id="plit"></p><p id="pnote"></p></div>
-  <div class="row"><button type="button" id="psay">発音を聞く</button><button type="button" id="pset">ここを開始位置に</button><button type="button" class="pri" id="pfrom">ここから聞く</button></div>
+  <div class="row"><button type="button" id="psv" hidden>単語帳に残す</button><button type="button" id="psay">発音を聞く</button><button type="button" id="pset">ここを開始位置に</button><button type="button" class="pri" id="pfrom">ここから聞く</button></div>
 </div>
 
 <script>
@@ -568,7 +568,7 @@ async function translate(t,ctx){
     const prompt=long?'次の英文を、省略や要約をせず、最初から最後まで自然な日本語に訳してください。\n'+
       'JSONだけを返す: {"ja":"全文の日本語訳","lit":"","note":""}\n英文: '+t:
       'あなたは日本人の英語学習者のための英和辞書です。ニュース記事の文中で選ばれた英語表現を、その文脈での意味で訳してください。\n'+
-      'JSONだけを返す: {"ja":"文脈に合う自然な日本語訳","lit":"品詞と辞書的な意味（短く、複数可。例: 動 抑制する／名 縁石）","note":"文中でのニュアンス・用法・熟語の解説（日本語40字以内、不要なら空文字）"}\n'+
+      'JSONだけを返す: {"ja":"文脈に合う自然な日本語訳","lit":"品詞と辞書的な意味（短く、複数可。例: 動 抑制する／名 縁石）","note":"文中でのニュアンス・用法・熟語の解説（日本語40字以内、不要なら空文字）","kind":"選択が単語・熟語・句動詞・慣用句・決まった言い回し・ひとまとまりの名詞句なら vocab、文や節、ただの文の一部なら text"}\n'+
       '選択: '+t+'\n文: '+ctx;
     try{res=await S.json(prompt,{modelTier:long?'default':'quick'})}catch(e){
       if(e&&e.code==='not_granted')S=null; else throw e;
@@ -587,11 +587,20 @@ function panel(open){
   $('ctab').textContent=open?'タップで小さくする':'タップで全項目を表示';
 }
 $('ctab').addEventListener('click',()=>panel(!$('ctrl').classList.contains('open')));
+// 単語・熟語・慣用句だけを単語帳へ。文や長い句は残さない
+function isVocab(t,kind){
+  const n=t.split(/\s+/).length;
+  if(n===1)return true;
+  if(/[,;:—–]\s/.test(t)||/[a-z)][.!?]["”’)]*\s/.test(t))return false;
+  if(kind==='vocab')return n<=8;
+  if(kind==='text')return false;
+  return n<=5;
+}
 async function show(t,par){
   t=t.replace(/\s+/g,' ').trim();
   if($('ctrl').classList.contains('open'))panel(false);
   if(!t||t===last)return;
-  last=t; const my=++seq;
+  last=t; const my=++seq;$('psv').hidden=true;
   $('pen').textContent=t;$('pja').textContent='訳を調べています…';$('plit').textContent='';$('pnote').textContent='';
   $('pop').classList.toggle('long',t.length>LONG);
   $('pop').classList.add('on');$('ptx').scrollTop=0;
@@ -604,7 +613,7 @@ async function show(t,par){
     if(my!==seq)return;
     $('pja').textContent=r.ja||'（訳が見つかりませんでした）';
     $('plit').textContent=r.lit||'';$('pnote').textContent=r.note||'';
-    if(r.ja&&t.length<=LONG)save(t,r.ja);
+    if(r.ja){if(isVocab(t,r.kind))save(t,r.ja);else if(t.length<=LONG){$('psv').hidden=false;$('psv').onclick=()=>{save(t,r.ja);$('psv').hidden=true}}}
   }catch(e){
     if(my!==seq)return;
     $('pja').textContent='翻訳できませんでした';
