@@ -140,6 +140,14 @@ aside h3 span{font:600 14px "Schibsted Grotesk",sans-serif;color:var(--acc)}
  #pop{bottom:calc(112px + env(safe-area-inset-bottom))!important;max-height:calc(100vh - 128px - env(safe-area-inset-bottom))!important;max-height:calc(100dvh - 128px - env(safe-area-inset-bottom))!important}
 }
 aside>p{font-size:14px;color:var(--mute);margin:0 0 12px}
+.vrst{display:flex;gap:6px;align-items:center;margin:0 0 10px}
+.vrst span{font-size:13px;color:var(--mute);flex:none;white-space:nowrap}
+.vrst button{flex:1 1 0;padding:0 4px;font-size:14px;line-height:1.2;color:var(--acc);white-space:nowrap}
+.vrst button small{display:block;font-size:12px;font-weight:400;color:var(--mute)}
+.vrst button:disabled{opacity:.45;cursor:default}
+aside #vst{font-size:14px;margin:0 0 10px}
+#vst:empty{display:none}
+#vst button{min-height:36px;padding:0 12px;margin-left:8px;font-size:14px;color:var(--ink)}
 #voc{list-style:none;margin:0 0 12px;padding:0;border-top:2px solid var(--ink)}
 #voc li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:10px 0;border-bottom:1px solid var(--line)}
 #voc b{font:600 17px Literata,Georgia,serif}
@@ -157,9 +165,11 @@ aside>p{font-size:14px;color:var(--mute);margin:0 0 12px}
     <p id="hint" hidden></p>
   </div>
   <h3>単語帳 <span id="cnt">0語</span></h3>
-  <p>調べた語は自動で保存され、本文中に印がつきます。</p>
+  <p>調べた語は自動で保存され、本文中に印がつきます。リセットは、選んだ期間に調べた語を消します。</p>
+  <div class="vrst" role="group" aria-label="単語帳のリセット"><span>リセット</span><button type="button" data-r="1">今日<small></small></button><button type="button" data-r="7">1週間<small></small></button><button type="button" data-r="0">全部<small></small></button></div>
+  <p id="vst" role="status"></p>
   <ul id="voc"></ul>
-  <div class="row"><button type="button" id="cp">一覧をコピー</button><button type="button" id="clr">すべて消す</button></div>
+  <div class="row"><button type="button" id="cp">一覧をコピー</button></div>
 </aside>
 </div></main>
 
@@ -840,7 +850,17 @@ function save(en,ja){
   vocab.unshift({en,ja,d:new Date().toLocaleDateString('ja-JP')});
   vocab=vocab.slice(0,500);store.set('ndr.vocab',vocab);drawVoc();mark();
 }
+function daysAgo(v){
+  const m=String(v.d||'').match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);if(!m)return Infinity;
+  const n=new Date();
+  return Math.round((Date.UTC(n.getFullYear(),n.getMonth(),n.getDate())-Date.UTC(+m[1],m[2]-1,+m[3]))/864e5);
+}
+const inRange=(v,r)=>!r||daysAgo(v)<r;
 function drawVoc(){
+  document.querySelectorAll('.vrst button').forEach(b=>{
+    const n=vocab.filter(v=>inRange(v,+b.dataset.r)).length;
+    b.querySelector('small').textContent=n+'語';b.disabled=!n;
+  });
   $('cnt').textContent=vocab.length+'語';
   $('voc').innerHTML=vocab.map((v,i)=>'<li><b>'+esc(v.en)+'</b><button type="button" data-i="'+i+'" aria-label="削除">削除</button><small>'+esc(v.ja)+'</small></li>').join('')||'<li><small>まだありません</small></li>';
 }
@@ -857,11 +877,21 @@ $('cp').addEventListener('click',async()=>{
   try{await navigator.clipboard.writeText(txt);$('cp').textContent='コピーしました'}catch(e){$('cp').textContent='コピーできませんでした'}
   setTimeout(()=>$('cp').textContent='一覧をコピー',1800);
 });
-let armed=false;
-$('clr').addEventListener('click',()=>{
-  if(!armed){armed=true;$('clr').textContent='もう一度押すと消去';setTimeout(()=>{armed=false;$('clr').textContent='すべて消す'},3000);return}
-  vocab=[];store.set('ndr.vocab',vocab);drawVoc();mark();armed=false;$('clr').textContent='すべて消す';
+document.querySelector('.vrst').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const r=+b.dataset.r,before=vocab,gone=vocab.filter(v=>inRange(v,r));
+  if(!gone.length){drawVoc();return}
+  vocab=vocab.filter(v=>!inRange(v,r));store.set('ndr.vocab',vocab);drawVoc();mark();
+  $('vst').textContent=(r===1?'今日調べた':r===7?'この1週間に調べた':'すべての')+gone.length+'語を消しました。';
+  const u=document.createElement('button');u.type='button';u.textContent='元に戻す';
+  u.addEventListener('click',()=>{
+    const old=new Set(before.map(v=>v.en.toLowerCase())),now=new Set(vocab.map(v=>v.en.toLowerCase())),was=new Set(gone);
+    vocab=vocab.filter(v=>!old.has(v.en.toLowerCase())||!before.includes(v)).concat(before.filter(v=>was.has(v)?!now.has(v.en.toLowerCase()):vocab.includes(v))).slice(0,500);
+    store.set('ndr.vocab',vocab);drawVoc();mark();$('vst').textContent='元に戻しました。';
+  });
+  $('vst').append(u);
 });
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)drawVoc()});
 
 const CLAUDE_URL='https://claude.ai/artifact/CzExsk8h9xy1yjZw6v1d8K#paste';
 if(!window.claude)$('toClaude').hidden=false;
